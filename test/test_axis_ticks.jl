@@ -123,7 +123,7 @@ end
     @test M.save_axis_tick_prefs(s; path = path)
     @test M.load_axis_tick_prefs(path = path) == s
     write(path, "{not json")
-    @test M.load_axis_tick_prefs(path = path) == M.default_axis_tick_spec()
+    @test (@test_logs (:warn, r"Failed to read axis tick preferences") M.load_axis_tick_prefs(path = path)) == M.default_axis_tick_spec()
 end
 
 @testset "plotly layout" begin

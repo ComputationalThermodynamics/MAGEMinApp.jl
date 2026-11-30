@@ -130,6 +130,6 @@ end
         @test GM.save_geomodel_prefs(spec; path = path)
         @test GM.load_geomodel_prefs(path = path) == spec
         write(path, "{broken")
-        @test GM.load_geomodel_prefs(path = path) == GM.default_geomodel_spec()
+        @test (@test_logs (:warn, r"Failed to read GeoModel export preferences") GM.load_geomodel_prefs(path = path)) == GM.default_geomodel_spec()
     end
 end
