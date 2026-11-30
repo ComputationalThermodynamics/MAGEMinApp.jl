@@ -42,8 +42,42 @@ end
     include(joinpath(@__DIR__, "test_minipie.jl"))
 end
 
+@testset "axis ticks" begin
+    include(joinpath(@__DIR__, "test_axis_ticks.jl"))
+end
+
+@testset "GeoModel export" begin
+    include(joinpath(@__DIR__, "test_geomodel_export.jl"))
+end
+
 @testset "isotopes" begin
     include(joinpath(@__DIR__, "test_isotopes.jl"))
+end
+
+using MAGEMinApp
+
+if MAGEMinApp.ENABLE_MAGERES
+    @testset "MAGERes eruption ages" begin
+        include(joinpath(@__DIR__, "test_eruption_age.jl"))
+    end
+
+    @testset "MAGERes injection temperature" begin
+        include(joinpath(@__DIR__, "test_injection_signal.jl"))
+    end
+
+    @testset "MAGERes composition variability" begin
+        include(joinpath(@__DIR__, "test_composition_variability.jl"))
+    end
+
+    @testset "MAGERes zircon nucleation" begin
+        include(joinpath(@__DIR__, "test_zircon_nucleation.jl"))
+    end
+
+    @testset "MAGERes zircon assimilation" begin
+        include(joinpath(@__DIR__, "test_zircon_assimilation.jl"))
+    end
+else
+    @info "MAGERes tests skipped: MAGEMinApp.ENABLE_MAGERES = false"
 end
 
 @testset "threaded" begin

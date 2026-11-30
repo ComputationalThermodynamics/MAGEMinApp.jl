@@ -50,16 +50,40 @@ Base.@kwdef mutable struct MAGEResOptions
     cp_host                   :: Float64         = 1000.0
     k_magma                   :: Float64         = 2.0
     k_host                    :: Float64         = 2.5
+    comp_var_host             :: Bool            = false
+    comp_var_injection        :: Bool            = false
+    comp_var_law              :: String          = "scaled"
+    comp_var_ref_pct          :: Float64         = 4.0
+    comp_var_exponent         :: Float64         = 0.15
+    comp_var_max_pct          :: Float64         = 50.0
+    comp_var_host_corr_m      :: Float64         = 500.0
+    comp_var_seed             :: Int             = 1
 
     injection_period_yr       :: Float64         = 1000.0
     first_injection_yr        :: Float64         = 0.0
     T_injection_C             :: Float64         = 950.0
+    T_injection_mode          :: String          = "constant"
+    T_inj_peak_C              :: Float64         = 0.0
+    T_inj_peak_yr             :: Float64         = 50_000.0
+    T_inj_peak_rise_yr        :: Float64         = 10_000.0
+    T_inj_peak_decay_yr       :: Float64         = 10_000.0
+    T_inj_peak_cycles         :: Int             = 1
+    T_inj_peak_interval_yr    :: Float64         = 30_000.0
+    T_inj_sine_C              :: Float64         = 0.0
+    T_inj_sine_period_yr      :: Float64         = 10_000.0
+    T_inj_sine_phase_deg      :: Float64         = 0.0
+    T_inj_noise_C             :: Float64         = 0.0
+    T_inj_noise_corr_yr       :: Float64         = 2_000.0
+    T_inj_noise_seed          :: Int             = 1
+    T_inj_min_C               :: Float64         = 700.0
+    T_inj_max_C               :: Float64         = 1400.0
     injection_target          :: String          = "body"
-    injection_melt_only       :: Bool            = false
+    injection_melt_only       :: Bool            = true
 
     phi_lock                  :: Float64         = 0.40
     phi_perc                  :: Float64         = 0.07
     phi_erupt                 :: Float64         = 0.60
+    phi_disaggregation        :: Float64         = 0.40
     erupt_frac                :: Float64         = 0.20
     erupt_crystal_frac        :: Float64         = 1.0
     fluid_treatment           :: String          = "removed"
@@ -97,6 +121,7 @@ Base.@kwdef mutable struct MAGEResOptions
     te_host_ppm               :: Vector{Float64} = copy(MAGERES_TE_HOST)
     zircon_age_bin_yr         :: Float64         = 1000.0
     zircon_nucleation_density :: Float64         = 1e8
+    zircon_nucleation_supersat :: Float64        = 1.1
     zircon_host_radius_um     :: Float64         = 50.0
     zircon_inherited_age_Ma   :: Float64         = 300.0
     zircon_synthetic_grains   :: Int             = 100
@@ -138,18 +163,42 @@ const MAGERES_OPTION_GROUPS = [
         :cp_magma               => "Magma cp (J/kg·K)",
         :cp_host                => "Host cp (J/kg·K)",
         :k_magma                => "Magma conductivity (W/m·K)",
-        :k_host                 => "Host conductivity (W/m·K)"],
+        :k_host                 => "Host conductivity (W/m·K)",
+        :comp_var_host          => "Host-rock composition (layered in depth)",
+        :comp_var_injection     => "Injected-magma composition (every batch)",
+        :comp_var_law           => "Variability law",
+        :comp_var_ref_pct       => "1σ at 1 wt% (%; every component with the constant law)",
+        :comp_var_exponent      => "Concentration exponent b (1σ ~ C^-b)",
+        :comp_var_max_pct       => "Upper bound of 1σ (%)",
+        :comp_var_host_corr_m   => "Host vertical correlation length (m)",
+        :comp_var_seed          => "Composition random seed"],
     "Injection" => [
         :injection_period_yr => "Injection period (yr)",
         :first_injection_yr  => "First injection (yr)",
-        :T_injection_C       => "Injection T (°C)",
-        :lens_thickness_m    => "Injected lens thickness (m)",
+        :T_injection_C       => "Injection T (°C, base)",
+        :T_injection_mode    => "Injection T through time",
+        :T_inj_peak_C         => "1st order: Gaussian peak amplitude (°C above base, < 0 for a trough)",
+        :T_inj_peak_yr        => "1st order: peak time (yr)",
+        :T_inj_peak_rise_yr   => "1st order: heating width before the peak, 1σ (yr)",
+        :T_inj_peak_decay_yr  => "1st order: cooling width after the peak, 1σ (yr)",
+        :T_inj_peak_cycles    => "1st order: number of cycles",
+        :T_inj_peak_interval_yr => "1st order: interval between peaks (yr)",
+        :T_inj_sine_C         => "2nd order: sinusoid amplitude (°C)",
+        :T_inj_sine_period_yr => "2nd order: sinusoid period (yr)",
+        :T_inj_sine_phase_deg => "2nd order: sinusoid phase at t = 0 (°)",
+        :T_inj_noise_C       => "3rd order: perturbation, 1σ (°C)",
+        :T_inj_noise_corr_yr => "3rd order: correlation time (yr)",
+        :T_inj_noise_seed    => "3rd order: random seed",
+        :T_inj_min_C         => "Injection T lower bound (°C)",
+        :T_inj_max_C         => "Injection T upper bound (°C)",
+        :lens_thickness_m    => "Injected lens thickness (m, bulk magma; × melt fraction if only melt is injected)",
         :injection_target    => "Injection target",
         :injection_melt_only => "Injected material"],
     "Eruption" => [
         :phi_lock               => "Lock-up melt fraction (vol)",
         :phi_perc               => "Percolation threshold (melt vol)",
         :phi_erupt              => "Eruptible melt fraction (vol, mobile-body mean)",
+        :phi_disaggregation     => "Host disaggregation melt fraction (vol; wall rock assimilated above it)",
         :erupt_frac             => "Erupted fraction per event (vol of mobile body)",
         :erupt_crystal_frac     => "Erupted crystal fraction (0 melt only, 1 bulk)",
         :fluid_treatment        => "Fluid treatment",
@@ -183,6 +232,7 @@ const MAGERES_OPTION_GROUPS = [
         :zrsat_mod                 => "Zr saturation (none = no zircon)",
         :zircon_age_bin_yr         => "Zircon age bin (yr)",
         :zircon_nucleation_density => "Zircon nucleation density (grains/m³ of melt)",
+        :zircon_nucleation_supersat => "Zircon nucleation supersaturation (C/C_sat)",
         :zircon_host_radius_um     => "Inherited zircon radius (µm)",
         :zircon_inherited_age_Ma   => "Inherited zircon age (Ma)",
         :zircon_synthetic_grains   => "Synthetic grains per eruption",
@@ -231,7 +281,8 @@ function mageres_convert_option(T::Type, v)
 end
 
 const MAGERES_RETIRED_OPTIONS = (:lens_x_km, :lens_angle_deg, :bulk_group_tol, :eruption_style, :view_top_km,
-                                 :view_bottom_km)
+                                 :view_bottom_km, :T_inj_trend_C, :T_inj_trend_shape, :T_inj_trend_end_yr, :T_inj_event_C,
+                                 :T_inj_event_yr, :T_inj_event_rise_yr, :T_inj_event_decay_yr)
 
 """
     mageres_options_from_dict(d::AbstractDict)
@@ -309,6 +360,8 @@ function mageres_validate_options(o::MAGEResOptions)
     (0.0 <= o.phi_perc < o.phi_lock < o.phi_erupt <= 1.0) ||
         throw(ArgumentError("melt thresholds must satisfy 0 ≤ phi_perc < phi_lock < phi_erupt ≤ 1"))
     0.0 < o.erupt_frac <= 1.0 || throw(ArgumentError("erupt_frac must be in (0, 1]"))
+    o.phi_perc < o.phi_disaggregation <= 1.0 ||
+        throw(ArgumentError("phi_disaggregation must satisfy phi_perc < phi_disaggregation ≤ 1"))
     o.injection_target in MAGERES_INJECTION_TARGETS ||
         throw(ArgumentError("injection_target must be one of $(MAGERES_INJECTION_TARGETS)"))
     0.0 <= o.erupt_crystal_frac <= 1.0 || throw(ArgumentError("erupt_crystal_frac must be in [0, 1]"))
@@ -318,6 +371,26 @@ function mageres_validate_options(o::MAGEResOptions)
     o.hindered_exponent >= 0 || throw(ArgumentError("hindered_exponent must be ≥ 0"))
     o.Ra_crit > 0 && o.Nu_exponent > 0 || throw(ArgumentError("Ra_crit and Nu_exponent must be > 0"))
     o.injection_period_yr >= 0 || throw(ArgumentError("injection_period_yr must be ≥ 0"))
+    o.T_injection_mode in ("constant", "signal") ||
+        throw(ArgumentError("T_injection_mode must be \"constant\" or \"signal\""))
+    o.T_inj_peak_rise_yr > 0 && o.T_inj_peak_decay_yr > 0 ||
+        throw(ArgumentError("the peak heating and cooling widths must be > 0"))
+    o.T_inj_peak_cycles >= 1 || throw(ArgumentError("the number of cycles must be ≥ 1"))
+    (o.T_inj_peak_cycles == 1 || o.T_inj_peak_interval_yr > 0) ||
+        throw(ArgumentError("the interval between peaks must be > 0"))
+    o.T_inj_sine_C >= 0 || throw(ArgumentError("the sinusoid amplitude must be ≥ 0"))
+    o.T_inj_sine_period_yr > 0 || throw(ArgumentError("the sinusoid period must be > 0"))
+    o.T_inj_noise_C >= 0 || throw(ArgumentError("the perturbation amplitude must be ≥ 0"))
+    o.T_inj_noise_corr_yr > 0 || throw(ArgumentError("the perturbation correlation time must be > 0"))
+    o.comp_var_law in MAGERES_COMP_VAR_LAWS ||
+        throw(ArgumentError("comp_var_law must be one of $(MAGERES_COMP_VAR_LAWS)"))
+    o.comp_var_ref_pct >= 0 || throw(ArgumentError("the composition 1σ must be ≥ 0"))
+    o.comp_var_exponent >= 0 || throw(ArgumentError("the concentration exponent must be ≥ 0"))
+    o.comp_var_max_pct > 0 || throw(ArgumentError("the upper bound of the composition 1σ must be > 0"))
+    o.comp_var_host_corr_m > 0 || throw(ArgumentError("the host correlation length must be > 0"))
+    0 <= o.comp_var_seed <= typemax(UInt32) ||
+        throw(ArgumentError("the composition random seed must be between 0 and $(typemax(UInt32))"))
+    o.T_inj_min_C < o.T_inj_max_C || throw(ArgumentError("the injection T lower bound must be below the upper bound"))
     n = length(o.oxides)
     length(o.magma_bulk) == n && length(o.host_bulk) == n ||
         throw(ArgumentError("magma_bulk and host_bulk must have one entry per oxide"))
@@ -355,6 +428,7 @@ function mageres_validate_options(o::MAGEResOptions)
     end
     o.zircon_age_bin_yr > 0 || throw(ArgumentError("zircon_age_bin_yr must be > 0"))
     o.zircon_nucleation_density > 0 || throw(ArgumentError("zircon_nucleation_density must be > 0"))
+    o.zircon_nucleation_supersat >= 1 || throw(ArgumentError("zircon_nucleation_supersat must be ≥ 1"))
     o.zircon_host_radius_um > 0 || throw(ArgumentError("zircon_host_radius_um must be > 0"))
     o.zircon_inherited_age_Ma >= 0 || throw(ArgumentError("zircon_inherited_age_Ma must be ≥ 0"))
     o.zircon_synthetic_grains >= 1 || throw(ArgumentError("zircon_synthetic_grains must be ≥ 1"))

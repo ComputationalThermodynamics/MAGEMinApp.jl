@@ -1,6 +1,6 @@
 name = "MAGEMinApp"
 uuid = "3bfd43b6-b983-4998-9dd6-d5d715d830b7"
-version = "1.8.2"
+version = "1.8.3"
 authors = ["Nicolas Riel <nriel@uni-mainz.de>", "Boris Kaus <kaus@uni-mainz.de>"]
 
 [deps]
@@ -17,6 +17,7 @@ Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 DelimitedFiles = "8bb1440f-4735-579b-a4ab-409b98df4dab"
 Graphs = "86223c79-3864-5bf0-83f7-82e725a168b6"
 HTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"
+ImageMagick = "6218d12a-5da1-5696-b52f-db25d2ecc6d1"
 Images = "916415d5-f1e6-5110-898d-aaa5f9f070e0"
 Interpolations = "a98d9a8b-a2ab-59e6-89dd-64a1c18fca59"
 IntersecT = "b262a841-46b1-4418-b8a4-94cbac2a4e8a"
@@ -44,6 +45,9 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 UUIDs = "cf7118a7-6976-5b1a-9a39-7adc72f591a4"
 XLSX = "fdbf4ff8-1666-58a4-91e7-1b58723a45e0"
 
+[weakdeps]
+Ghostscript_jll = "61579ee1-b43e-5ca0-a5da-69d92c66a64b"
+
 [compat]
 Bibliography = "0.2.20"
 CSV = "0.10"
@@ -54,8 +58,10 @@ Dash = "1.5"
 DashBootstrapComponents = "1.4.1"
 DataFrames = "1 - 1.7.1"
 DelimitedFiles = "1"
+Ghostscript_jll = "9.55.1 - 9"
 Graphs = "1.12.0"
 HTTP = "1"
+ImageMagick = "1.4.2"
 Images = "0.26.1"
 Interpolations = "0.10 - 0.15"
 IntersecT = "0.2"

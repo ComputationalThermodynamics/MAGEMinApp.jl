@@ -29,7 +29,7 @@ end
 
 function run_ptx(; dtb = "ig", test = 0, mode = "fc", points = [(10.0, 1500.0), (10.0, 1150.0)], nsteps = 6,
                    nCon = 0.0, nConRes = 0.0, nRes = 0.0, assim = false, add = [0.0, 0.0], assim_test = 1,
-                   te = true, zr = "WH", p2o5 = "Klein26", calcUnit = "wt", optimizer = "ns")
+                   te = true, zr = "WH", p2o5 = "Klein26", calcUnit = "wt", optimizer = "ns", o18 = nothing)
     bulk_ini, oxi       = ptx_bulk(dtb, test)
     bulk_ass, _         = ptx_bulk(dtb, assim_test)
     te_ini, elem        = ptx_te_bulk(0)
@@ -49,7 +49,7 @@ function run_ptx(; dtb = "ig", test = 0, mode = "fc", points = [(10.0, 1500.0), 
                                 te_ini, te_ass, elem,
                                 "VRH", 0.5, false,
                                 0.3, 0, false, false, false,
-                                calcUnit, [], false; optimizer = optimizer )
+                                calcUnit, [], false; optimizer = optimizer, o18 = o18 )
     return bulk_ini, bulk_ass, oxi
 end
 
@@ -148,6 +148,30 @@ end
             Ck = PTXA.Out_TE_PTX[k].C0
             @test maximum(abs.(Ck .- ((1.0 - a) .* C_i .+ a .* C_a)) ./ max.(Ck, 1e-12)) < 1e-6
         end
+    end
+
+    @testset "assimilation step weight" begin
+        n   = 7
+        old(A, j) = (s = A / (1.0 - A) / n; s / (1.0 + s * j))
+        @test maximum(abs(PTXA.assim_step_weight(A, n, j) - old(A, j)) for A in 0.0:0.05:0.95 for j in 1:n) < 1e-12
+        @test PTXA.assim_step_weight(1.0, n, 1) == 1.0
+        @test all(isfinite, [PTXA.assim_step_weight(1.0, n, j) for j in 1:n])
+        @test PTXA.assim_step_weight(0.0, n, 3) == 0.0
+    end
+
+    @testset "100% assimilation stays finite" begin
+        bulk_ini, bulk_ass, oxi = run_ptx(; mode = "eq", assim = true, add = [0.0, 1.0], assim_test = 1, calcUnit = "mol",
+                                            points = [(10.0, 900.0), (10.0, 900.0)])
+        @test all(o -> all(isfinite, o.bulk), PTXA.Out_PTX)
+        @test all(k -> all(isfinite, PTXA.Out_TE_PTX[k].C0), eachindex(PTXA.Out_TE_PTX))
+        @test all(isfinite, PTXA.assimFrac[1:length(PTXA.Out_PTX)])
+        @test PTXA.assimFrac[length(PTXA.Out_PTX)] ≈ 1.0
+        b_last = PTXA.Out_PTX[end].bulk ./ sum(PTXA.Out_PTX[end].bulk)
+        @test maximum(abs.(b_last .- bulk_ass ./ sum(bulk_ass))) < 1e-8
+
+        run_ptx(; mode = "fc", assim = true, add = [0.0, 1.0], assim_test = 1)
+        @test all(o -> all(isfinite, o.bulk), PTXA.Out_PTX)
+        @test all(isfinite, PTXA.fracEvol)
     end
 
     @testset "majors only, mol units, fc" begin

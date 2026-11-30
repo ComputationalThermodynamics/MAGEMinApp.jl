@@ -62,6 +62,13 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
 - Pressure is lithostatic, P = ρ_host · g · depth.
 - The host rock is initialised from MAGEMin calculations along the geotherm, and the injected magma from a calculation at
   the injection temperature and the pressure of the chamber centre.
+- Optionally, the host rock and each injected batch take a random composition around the defined one. Every major oxide
+  and trace element is multiplied by a lognormal factor of mean 1 whose relative standard deviation decreases with
+  concentration, σ = 1σ at 1 wt% × (w / 1 wt%)^−b, capped (Horwitz-type law, Horwitz, 1982; defaults 4 % and b = 0.15:
+  about 2 % for SiO2, 10 % for La at 29 µg/g, 22 % for Lu at 0.13 µg/g), or constant for every component. Oxides are
+  renormalised to their total. Each batch draws independently from the seed and its number; the host varies in depth
+  only (layered), with a vertical correlation length, and every depth of the host profile is equilibrated with its own
+  composition.
 - A cell is re-equilibrated when its temperature has changed by more than the ΔT tolerance since its last calculation,
   or its specific enthalpy by more than 3 kJ/kg/K × ΔT tolerance (above the sub-solidus temperature, or while it still
   contains melt), or when its composition has changed by more than the ΔX tolerance. The enthalpy criterion keeps cells
@@ -88,7 +95,15 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
   Annen, 2009).
 - New magma, with the injection composition and temperature, fills the opened sill. Optionally only the melt is
   injected: the injection bulk is equilibrated at the chamber-centre pressure and the injection temperature, and its
-  melt composition is used instead of the bulk. With the injection target "in
+  melt composition is used instead of the bulk, with the lens thickness scaled by that melt fraction. Its trace elements are then those of the melt, from the melt–solid mass balance
+  at that equilibrium, with melt Zr capped at zircon saturation.
+- The injection temperature is constant, or follows a time signal: a 1st-order Gaussian peak (heating from the base
+  temperature to a peak and cooling back, with amplitude, peak time and heating and cooling widths, optionally repeated
+  for a number of cycles at a fixed interval), a 2nd-order
+  sinusoid (amplitude, period, phase) and 3rd-order random noise (correlated, with a standard deviation, correlation
+  time and seed), bounded by a minimum and maximum temperature.
+  The injected magma (or melt) is re-equilibrated at the temperature of each injection. The Injection tab previews
+  the signal and the temperature of every injection. With the injection target "in
   place" the sill stays where it is emplaced; it joins the mobile body only if it is connected to it. With "mobile body"
   (default) the sill content that lands outside an existing mobile body is exchanged, at constant volume, for the same
   volume of mobile-body magma, so that the injected magma feeds the body directly; without a mobile body the sill stays
@@ -103,8 +118,8 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
 
 - The mobile body is the largest connected region of chamber cells (at least half inside the chamber outline) whose melt
   fraction, melt / (melt + solids) by volume, exceeds the lock-up melt fraction φ_lock (Marsh, 1981; Lejeune & Richet,
-  1995). Partially molten host rock is never part of it: its melt joins the chamber by percolation. Smaller isolated melt-rich
-  pockets (for example a fresh sill emplaced below the cumulate pile) are not part of it: they do not convect, mix or
+  1995). Partially molten host rock is never part of it: it reaches the body by percolation and disaggregation
+  (Section 7). Smaller isolated melt-rich pockets (for example a fresh sill emplaced below the cumulate pile) are not part of it: they do not convect, mix or
   settle, and crystallise in place or drain by percolation.
 - Convection is represented by an effective conductivity k · Nu inside the body, with Nu = (Ra / Ra_crit)^β for
   Ra > Ra_crit and Nu = 1 otherwise, and Ra = ρ g α ΔT L³ / (κ η) (Turcotte & Schubert, 2014).
@@ -133,6 +148,12 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
   per timestep, L being the thickness of the connected partially molten column it belongs to.
 - Melt extracted from mush inside the chamber is added to the mobile body without changing the chamber size. Melt
   extracted from the host rock outside the chamber enlarges the chamber by its volume.
+- Assimilation of the wall rock depends on its partial melting. Melt drained from a host cell carries the share
+  e(φ) · Δφ of the cell's zircon (inherited grains and their overgrowths), Δφ being the drained melt fraction and
+  e(φ) = (φ − φ_perc) / (φ_disagg − φ_perc), from 0 at the percolation threshold to 1 at the disaggregation melt
+  fraction φ_disagg; the other crystals stay in the restite. A host cell connected to the body that reaches φ_disagg
+  has lost its framework and is assimilated whole (melt, crystals, zircon): its content is exchanged with the same
+  material volume of mobile-body magma, so mass, enthalpy and volume are conserved and the chamber shape is unchanged.
 
 ### 8. Crystal settling and cumulates
 
@@ -186,7 +207,8 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
   MAGEMin point, `TE_prediction` gives the solid/melt concentration ratio of every element, and the melt and crystals
   that move apart (settling, compaction, percolation, eruption) take their own concentrations. Fluids carry none.
 - With a Zr saturation model (Watson & Harrison, 1983; Boehnke et al., 2013; Crisp & Berry, 2022), zircon nucleates in
-  supersaturated melt, then grows or dissolves at the rate set by Zr diffusion through the melt boundary layer around
+  melt supersaturated beyond the nucleation supersaturation C/C_sat (default 1.1), also where older grains are present
+  (new grains join the family of the current epoch up to the nucleation density), then grows or dissolves at the rate set by Zr diffusion through the melt boundary layer around
   the grains (Zhang & Xu, 2016, Eqs. 9 and 14–18; Kerr, 1995). The melt Zr relaxes exponentially toward saturation
   over each step, so Zr is conserved exactly. The saturation follows the cell temperature between minimisations.
 - Zircon mass is stored by crystallisation-age bin in separate families: inherited host-rock zircon and the grains
@@ -201,6 +223,18 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
   - one representative zoned grain per family.
 - The Trace elements tab shows the erupted REE or all trace elements, normalised to CI chondrite (McDonough & Sun 1995), to primitive
   mantle (Sun & McDonough 1989, or McDonough & Sun 1995) or to the injected magma.
+- The Eruption → Sequence tab follows every zircon-bearing eruption up to the selected output (or one merged sample
+  per output):
+  - zircon age against eruption age: one violin of single-spot ages per eruption (quantile bands above 40 samples),
+    the median and 5–95 % ages of the erupted zircon mass, and the line where zircon age equals eruption age;
+  - per eruption, from the erupted zircon mass: 5–95 % ages and mean residence time before eruption, skewness and
+    kurtosis (Caricchi et al., 2014), antecryst (older than the previous eruption) and inherited fractions; from the
+    spots: weighted mean and MSWD; the residence panel is drawn twice, against the injection temperature and against
+    the number of host-rock cells feeding the chamber;
+  - eruption-age estimators tested against the model eruption age: youngest grain, youngest cluster YC2σ(3+)
+    (Dickinson & Gehrels, 2009), weighted mean, and a Bayesian estimate with a uniform crystallisation distribution
+    (Keller et al., 2018), with their error and 2σ coverage against the number of dated grains;
+  - a csv table of all of these, one row per eruption.
 
 ### 11. Conservation and diagnostics
 
@@ -208,6 +242,10 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
   included) are tracked through all fluxes and events, together with the area budgets (host rock + outflow = initial
   host; injected + percolated = chamber + erupted). All balances close to round-off; they are shown in the Diagnostics
   tab.
+- Every cell also carries its mass of host-rock origin, which follows all transfers like the oxides. The Volume &
+  assimilation tab shows, at every stored output, the host-origin mass fraction of the mobile body, the mean Zr
+  supersaturation of the body melt, and the fill ratio (material volume m / ρ over cell area) of the body, of the mush
+  and cumulate and of the whole chamber.
 
 ### Limitations
 
@@ -230,6 +268,8 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
   for energy-constrained open-system evolution of crustal magma bodies undergoing simultaneous recharge, assimilation
   and crystallization: the Magma Chamber Simulator. *Journal of Petrology*, 55, 1685–1717.
   [doi:10.1093/petrology/egu036](https://doi.org/10.1093/petrology/egu036)
+- Caricchi, L., Simpson, G., & Schaltegger, U. (2014). Zircons reveal magma fluxes in the Earth's crust. *Nature*,
+  511, 457–461.
 - Cheadle, M. J., Elliott, M. T., & McKenzie, D. (2004). Percolation threshold and permeability of crystallizing
   igneous rocks: the importance of textural equilibrium. *Geology*, 32, 757–760.
   [doi:10.1130/G20495.1](https://doi.org/10.1130/G20495.1)
@@ -237,6 +277,8 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
   Mineralogy and Petrology*, 177. [doi:10.1007/s00410-022-01925-6](https://doi.org/10.1007/s00410-022-01925-6)
 - Degruyter, W., & Huber, C. (2014). A model for eruption frequency of upper crustal silicic magma chambers. *Earth
   and Planetary Science Letters*, 403, 117–130. [doi:10.1016/j.epsl.2014.06.047](https://doi.org/10.1016/j.epsl.2014.06.047)
+- Dickinson, W. R., & Gehrels, G. E. (2009). Use of U–Pb ages of detrital zircons to infer maximum depositional ages
+  of strata: a test against a Colorado Plateau Mesozoic database. *Earth and Planetary Science Letters*, 288, 115–125.
 - Druitt, T. H., & Sparks, R. S. J. (1984). On the formation of calderas during ignimbrite eruptions. *Nature*, 310,
   679–681. [doi:10.1038/310679a0](https://doi.org/10.1038/310679a0)
 - Giordano, D., Russell, J. K., & Dingwell, D. B. (2008). Viscosity of magmatic liquids: a model. *Earth and Planetary
@@ -247,9 +289,13 @@ philosophy of the Magma Chamber Simulator (Bohrson et al., 2014), here on a spat
 - Holland, T. J. B., Green, E. C. R., & Powell, R. (2018). Melting of peridotites through to granites: a simple
   thermodynamic model in the system KNCFMASHTOCr. *Journal of Petrology*, 59, 881–900.
   [doi:10.1093/petrology/egy048](https://doi.org/10.1093/petrology/egy048)
+- Horwitz, W. (1982). Evaluation of analytical methods used for regulation of foods and drugs. *Analytical
+  Chemistry*, 54, 67A–76A.
 - Jellinek, A. M., & DePaolo, D. J. (2003). A model for the origin of large silicic magma chambers: precursors of
   caldera-forming eruptions. *Bulletin of Volcanology*, 65, 363–381.
   [doi:10.1007/s00445-003-0277-y](https://doi.org/10.1007/s00445-003-0277-y)
+- Keller, C. B., Schoene, B., & Samperton, K. M. (2018). A stochastic sampling approach to zircon eruption age
+  interpretation. *Geochemical Perspectives Letters*, 8, 31–35.
 - Kerr, R. C. (1995). Convective crystal dissolution. *Contributions to Mineralogy and Petrology*, 121, 237–246.
   [doi:10.1007/BF02688239](https://doi.org/10.1007/BF02688239)
 - Lejeune, A.-M., & Richet, P. (1995). Rheology of crystal-bearing silicate melts: an experimental study at high

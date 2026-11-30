@@ -56,10 +56,12 @@ module MAGEMinApp
     include(joinpath(pkg_dir,"src","PhaseDiagram3D_export.jl"))
     include(joinpath(pkg_dir,"src","Plotly_ColorScales.jl"))
     include(joinpath(pkg_dir,"src","SVG_export.jl"))
+    include(joinpath(pkg_dir,"src","Axis_ticks.jl"))
+    include(joinpath(pkg_dir,"src","GeoModel_export.jl"))
     include(joinpath(pkg_dir,"src","MonteCarlo_functions.jl"))
     if ENABLE_MAGERES
-        for mageres_file in ("options", "materials", "geometry", "chamber", "quadtree", "remap", "thermal", "thermo",
-                             "state", "coupling", "body", "settling", "eruption", "events", "trace", "zircon", "overpressure", "plotting", "io", "app_live", "app_figures", "methodology")
+        for mageres_file in ("options", "injection_signal", "composition_variability", "materials", "geometry", "chamber", "quadtree", "remap", "thermal", "thermo",
+                             "state", "coupling", "body", "settling", "eruption", "events", "trace", "zircon", "eruption_age", "sequence", "overpressure", "plotting", "io", "app_live", "app_figures", "app_sequence", "methodology")
             include(joinpath(pkg_dir, "src", "MAGERes", mageres_file * ".jl"))
         end
     end
@@ -129,6 +131,8 @@ module MAGEMinApp
         cd(pkg_dir)
 
         AppData.reaction_style_presets[1] = load_reaction_style_presets();
+        AXIS_TICKS[] = load_axis_tick_prefs();
+        GEOMODEL_EXPORT[] = load_geomodel_prefs();
 
         app         = build_app()
 
@@ -293,6 +297,7 @@ module MAGEMinApp
 
         
                     dcc_store(id="session-id", data =  ""),     # gives a unique number of our session
+                    dcc_store(id="axis-ticks-store", data = AXIS_TICKS[]),
 
                     (ENABLE_MAGERES ? [] : [
                     dcc_store(id="mageres-progress-off", data = ""),
@@ -341,6 +346,8 @@ module MAGEMinApp
         verbose && println(" 3/4 Loading callbacks...")
         app = Tab_Simulation_Callbacks(app)
         app = Tab_PhaseDiagram_Callbacks(app)
+        app = axis_ticks_callbacks!(app)
+        app = geomodel_export_callbacks!(app)
         app = Tab_PhaseDiagram3D_Callbacks(app)
         app = Tab_MonteCarlo_Callbacks(app)
         app = subduction_geotherm_callbacks!(app, "")

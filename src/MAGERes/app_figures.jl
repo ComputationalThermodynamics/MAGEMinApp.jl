@@ -130,9 +130,9 @@ end
     mageres_vital_signs_figure(S::MAGEResSeries)
 
     Time series of mean and maximum chamber temperature, chamber thickness and, when available, mean chamber
-    melt fraction.
+    melt fraction; with `injections` (times [yr] and temperatures [°C]), the temperature of every injection.
 """
-function mageres_vital_signs_figure(S::MAGEResSeries)
+function mageres_vital_signs_figure(S::MAGEResSeries; injections = nothing)
     isempty(S.t) && return mageres_placeholder_figure("No run yet")
     traces = GenericTrace[
         scatter(; x = S.t, y = mageres_finite_or_nothing(S.T_mean), name = "mean chamber T (°C)", mode = "lines"),
@@ -141,6 +141,10 @@ function mageres_vital_signs_figure(S::MAGEResSeries)
         scatter(; x = S.t, y = mageres_finite_or_nothing(S.thickness), name = "chamber max thickness (m)",
                   mode = "lines", yaxis = "y2"),
     ]
+    if injections !== nothing && !isempty(injections[1])
+        push!(traces, scatter(; x = injections[1], y = injections[2], name = "injected T (°C)", mode = "markers",
+                                marker = attr(color = "rgb(200,40,40)", size = 4, symbol = "circle-open")))
+    end
     layout          = mageres_series_layout("Vital signs", "Temperature (°C)")
     layout[:yaxis2] = attr(title = "Thickness (m)", overlaying = "y", side = "right", rangemode = "tozero")
     if any(isfinite, S.melt_mean)
@@ -231,6 +235,41 @@ function mageres_diagnostics_figure(S::MAGEResSeries; te::Bool = false)
     layout          = mageres_series_layout("Conservation diagnostics (relative error)", "|relative error|";
                                             ylog = true)
     layout[:yaxis2] = attr(title = "cells", overlaying = "y", side = "right", rangemode = "tozero")
+    return PlotlyJS.plot(traces, layout)
+end
+
+"""
+    mageres_fill_figure(outputs)
+
+    Volume consistency and assimilation at every stored output (`MAGEResOutput`s): fill ratios m/(ρA) of the mobile
+    body, of the mush and cumulate and of the whole chamber, and the body melt Zr supersaturation C/C_sat (left axis,
+    1 = consistent / saturated), and the host-origin mass fraction of the body [%] (right axis).
+"""
+function mageres_fill_figure(outputs)
+    isempty(outputs) && return mageres_placeholder_figure("No run yet")
+    outputs[end].state.thermo === nothing &&
+        return mageres_placeholder_figure("Volume diagnostics require MAGEMin thermodynamics")
+    t = [o.t for o in outputs]
+    D = [mageres_volume_diagnostics(o.state) for o in outputs]
+    f(k) = mageres_finite_or_nothing([getfield(d, k) for d in D])
+    traces = GenericTrace[
+        scatter(; x = t, y = f(:fill_body), name = "fill ratio, mobile body", mode = "lines+markers",
+                  marker = attr(size = 3)),
+        scatter(; x = t, y = f(:fill_pile), name = "fill ratio, mush and cumulate", mode = "lines+markers",
+                  marker = attr(size = 3)),
+        scatter(; x = t, y = f(:fill_chamber), name = "fill ratio, chamber", mode = "lines",
+                  line = attr(dash = "dot")),
+        scatter(; x = t, y = f(:supersat_body), name = "body melt Zr C/C_sat", mode = "lines",
+                  line = attr(dash = "dash")),
+        scatter(; x = t, y = mageres_finite_or_nothing([100 * d.host_body for d in D]),
+                  name = "host-origin mass in the body (%)", mode = "lines", yaxis = "y2"),
+    ]
+    layout          = mageres_series_layout("Volume consistency and assimilation (stored outputs)",
+                                            "m/(ρA), C/C_sat")
+    layout[:shapes] = [attr(type = "line", xref = "paper", x0 = 0, x1 = 1, y0 = 1, y1 = 1,
+                            line = attr(color = "grey", dash = "dot", width = 1))]
+    layout[:yaxis2] = attr(title = "host-origin mass (%)", overlaying = "y", side = "right", rangemode = "tozero",
+                           exponentformat = "power")
     return PlotlyJS.plot(traces, layout)
 end
 
@@ -630,17 +669,6 @@ mageres_method_label(o::MAGEResOptions) =
                                     @sprintf("CA-ID-TIMS U-Pb, 1σ = 0.05 %% of %.2f Ma", o.zircon_eruption_age_Ma)
 
 """
-    mageres_weighted_mean(x::Vector{Float64}, s::Vector{Float64})
-
-    Inverse-variance weighted mean of `x` with 1σ `s`, its 1σ uncertainty and the MSWD.
-"""
-function mageres_weighted_mean(x::Vector{Float64}, s::Vector{Float64})
-    w  = 1 ./ s .^ 2
-    mu = sum(w .* x) / sum(w)
-    return mu, 1 / sqrt(sum(w)), length(x) > 1 ? sum(w .* (x .- mu) .^ 2) / (length(x) - 1) : NaN
-end
-
-"""
     mageres_zircon_rank_figure(st::MAGEResState; t_from = -Inf, t_ref = st.t)
 
     Rank-order plot of the synthetic single-spot zircon ages of the eruptions of `st` after `t_from` [yr]: ages before
@@ -887,4 +915,117 @@ function mageres_svg_cells(st::MAGEResState, field::Symbol)
         end
         return n
     end
+end
+
+"""
+    mageres_comp_var_figure(o::MAGEResOptions)
+
+    Preview of the composition variability of `o`: the relative standard deviation of the law against concentration,
+    and the components of the injected magma and of the host rock (oxides and trace elements) on it.
+"""
+function mageres_comp_var_figure(o::MAGEResOptions)
+    wg     = 10 .^ range(-7, 2; length = 361)
+    traces = GenericTrace[scatter(; x = wg, y = [100 * mageres_comp_sigma(o, w / 100) for w in wg], mode = "lines",
+                                    name = o.comp_var_law == "scaled" ? "law (concentration-scaled)" : "law (constant)",
+                                    line = attr(color = "rgb(90,90,90)", width = 1.5), hoverinfo = "skip")]
+    el, C_inj, C_host = o.te_enabled ? (isempty(o.te_elements) ? mageres_te_inputs(o) :
+                                        (o.te_elements, o.te_injection_ppm, o.te_host_ppm)) :
+                                       (String[], Float64[], Float64[])
+    for (name, x, C, color, on) in (("Injected magma", mageres_injection_base_bulk(o), C_inj, "rgb(217,95,2)",
+                                     o.comp_var_injection),
+                                    ("Host rock", mageres_normalized(o.host_bulk), C_host, "rgb(70,110,170)",
+                                     o.comp_var_host))
+        w  = 100 .* mageres_oxide_mass_fractions(o.oxides, x)
+        ko = [k for k in eachindex(w) if w[k] > 0]
+        kt = [k for k in eachindex(C) if C[k] > 0]
+        tag = on ? "" : " (fixed)"
+        push!(traces, scatter(; x = w[ko], y = [100 * mageres_comp_sigma(o, w[k] / 100) for k in ko],
+                                mode = "markers", text = o.oxides[ko], name = name * ", oxides" * tag,
+                                marker = attr(color = color, size = 8, symbol = "circle", opacity = on ? 1.0 : 0.4),
+                                hovertemplate = "%{text}: %{x:.3g} wt%, 1σ %{y:.1f} %<extra>$(name)</extra>"))
+        isempty(kt) && continue
+        push!(traces, scatter(; x = 1e-4 .* C[kt], y = [100 * mageres_comp_sigma(o, 1e-6 * C[k]) for k in kt],
+                                mode = "markers", text = el[kt], name = name * ", trace elements" * tag,
+                                marker = attr(color = color, size = 7, symbol = "diamond-open",
+                                              opacity = on ? 1.0 : 0.4),
+                                hovertemplate = "%{text}: %{customdata:.3g} µg/g, 1σ %{y:.1f} %<extra>$(name)</extra>",
+                                customdata = C[kt]))
+    end
+    varied = [n for (n, on) in (("host rock", o.comp_var_host), ("injected magma", o.comp_var_injection)) if on]
+    note   = isempty(varied) ? "fixed compositions" : "varied: " * join(varied, ", ")
+    ymax   = 100 * min(o.comp_var_max_pct / 100, max(mageres_comp_sigma(o, 1e-9), mageres_comp_sigma(o, 1.0))) * 1.15
+    layout = Layout(; height       = 380,
+                      plot_bgcolor = "white",
+                      margin       = attr(l = 70, r = 20, t = 20, b = 60),
+                      showlegend   = true,
+                      legend       = attr(orientation = "h", y = -0.25),
+                      xaxis        = attr(title = "Concentration (wt%)", type = "log", range = [-7, 2], showline = true,
+                                          linecolor = "black", mirror = true, ticks = "outside", exponentformat = "power"),
+                      yaxis        = attr(title = "1σ (%)", range = [0, max(ymax, 1.0)], showline = true,
+                                          linecolor = "black", mirror = true, ticks = "outside"),
+                      annotations  = [attr(x = 0.99, xref = "paper", xanchor = "right", y = 0.98, yref = "paper",
+                                           yanchor = "top", showarrow = false, align = "right", text = note,
+                                           bgcolor = "rgba(255,255,255,0.85)", bordercolor = "#ccc", borderwidth = 1,
+                                           font = attr(size = 11))])
+    return PlotlyJS.plot(traces, layout)
+end
+
+"""
+    mageres_injection_T_figure(o::MAGEResOptions)
+
+    Preview of the injection temperature of `o` over the run: the signal on a fine time grid, the temperatures of the
+    actual injections (markers, clamped ones in red), the base + peak and base + peak + sinusoid curves of the time
+    signal, the clamp bounds, and a summary of the injected temperatures.
+"""
+function mageres_injection_T_figure(o::MAGEResOptions)
+    t_end = o.run_time_yr
+    tg    = collect(range(0.0, t_end; length = 2001))
+    cg    = mageres_injection_T_components(o, tg)
+    ti    = mageres_injection_times(o)
+    ci    = mageres_injection_T_components(o, ti)
+    sig   = mageres_injection_signal_on(o)
+    traces = GenericTrace[]
+    if sig
+        push!(traces, scatter(; x = tg, y = cg.base .+ cg.peak, mode = "lines", name = "base + 1st order (Gaussian peak)",
+                                line = attr(color = "rgb(120,120,120)", dash = "dash", width = 1),
+                                hovertemplate = "%{x:.0f} yr: %{y:.1f} °C<extra>base + peak</extra>"))
+        push!(traces, scatter(; x = tg, y = cg.base .+ cg.peak .+ cg.sine, mode = "lines",
+                                name = "+ 2nd order (sinusoid)", line = attr(color = "rgb(230,140,30)", dash = "dot", width = 1.5),
+                                hovertemplate = "%{x:.0f} yr: %{y:.1f} °C<extra>base + peak + sinusoid</extra>"))
+    end
+    push!(traces, scatter(; x = tg, y = cg.total, mode = "lines", name = sig ? "+ 3rd order (noise), clamped" :
+                                                                         "injection T",
+                            line = attr(color = "rgb(200,40,40)", width = 1.5),
+                            hovertemplate = "%{x:.0f} yr: %{y:.1f} °C<extra>injection T</extra>"))
+    if !isempty(ti)
+        col = [c ? "rgb(200,40,40)" : "black" for c in ci.clipped]
+        push!(traces, scatter(; x = ti, y = ci.total, mode = "markers", name = "injections",
+                                marker = attr(color = col, size = 5, symbol = "circle-open"),
+                                hovertemplate = "injection at %{x:.0f} yr: %{y:.1f} °C<extra></extra>"))
+    end
+    shapes = sig ? [attr(type = "line", xref = "paper", x0 = 0, x1 = 1, yref = "y", y0 = v, y1 = v,
+                         line = attr(color = "grey", width = 1, dash = "longdash")) for v in (o.T_inj_min_C, o.T_inj_max_C)] :
+                   []
+    note = isempty(ti) ? "no injection during the run" :
+           @sprintf("%d injections: T %.0f–%.0f °C, mean %.0f °C", length(ti), minimum(ci.total), maximum(ci.total),
+                    sum(ci.total) / length(ti)) *
+           (any(ci.clipped) ? @sprintf("<br>%d clamped to [%.0f, %.0f] °C", count(ci.clipped), o.T_inj_min_C,
+                                       o.T_inj_max_C) : "")
+    lo, hi = extrema(vcat(cg.total, sig ? cg.base .+ cg.peak .+ cg.sine : Float64[]))
+    pad    = max(10.0, 0.08 * (hi - lo))
+    layout = Layout(; height       = 380,
+                      plot_bgcolor = "white",
+                      margin       = attr(l = 70, r = 20, t = 20, b = 60),
+                      showlegend   = true,
+                      legend       = attr(orientation = "h", y = -0.25),
+                      xaxis        = attr(title = "Time (yr)", range = [0, t_end], showline = true, linecolor = "black",
+                                          mirror = true, ticks = "outside"),
+                      yaxis        = attr(title = "Injection T (°C)", range = [lo - pad, hi + pad], showline = true,
+                                          linecolor = "black", mirror = true, ticks = "outside"),
+                      shapes       = shapes,
+                      annotations  = [attr(x = 0.01, xref = "paper", xanchor = "left", y = 0.98, yref = "paper",
+                                           yanchor = "top", showarrow = false, align = "left", text = note,
+                                           bgcolor = "rgba(255,255,255,0.85)", bordercolor = "#ccc", borderwidth = 1,
+                                           font = attr(size = 11))])
+    return PlotlyJS.plot(traces, layout)
 end

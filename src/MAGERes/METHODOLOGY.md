@@ -159,7 +159,9 @@ $$
   $T = E/C - 273.15$;
 - $H$ is the true enthalpy, which MAGEMin relates to temperature and composition;
 - $n_k$ are the oxide moles (default system: SiO₂, Al₂O₃, CaO, MgO, FeO, K₂O, Na₂O, TiO₂, O, Cr₂O₃, H₂O);
-- with trace elements on, the element masses and the zircon rows follow the oxides (Section 19).
+- with MAGEMin thermodynamics, the mass of host-rock origin $m_{host}$ follows the oxides: the host rock carries all its
+  mass, injected magma none, and every parcel takes its mass share of it (Section 21);
+- with trace elements on, the element masses and the zircon rows follow (Section 19).
 
 Because every entry is extensive, mixing two parcels is a plain sum, and the remap can redistribute every entry by
 area overlap.
@@ -197,12 +199,48 @@ $$
 
   Here $\hat{\mathbf x}$ is the normalised molar bulk and $M_{sys}$ the molar mass of the system. Each cell starts
   with $\mathbf Q = \mathbf q(y_c)\,A$ and with the thermodynamic point of the nearest profile depth.
-- **Injected magma:** the injection composition (the magma bulk by default) is equilibrated once at the injection
-  temperature and at the pressure of the chamber centre. That gives the content density of new magma, $\mathbf
-  q_{inj}$. With *Injected material = Equilibrated melt* (`injection_melt_only`), only the melt of that equilibrium
-  is injected: its composition is re-equilibrated at the same pressure and temperature and replaces the bulk. The
-  run stops with an error if the bulk has no melt at those conditions.
+- **Injected magma:** the injection composition (the magma bulk by default) is equilibrated at the injection
+  temperature (Section 12) and at the pressure of the chamber centre. That gives the content density of new magma,
+  $\mathbf q_{inj}$. With *Injected material = Equilibrated melt* (`injection_melt_only`), only the melt of that
+  equilibrium is injected: its composition is re-equilibrated at the same pressure and temperature and replaces the
+  bulk, and its trace elements are those of the melt (Section 12). The run stops with an error if the bulk has no
+  melt at those conditions.
 - The chamber is closed at $t = 0$. The first injection (at `first_injection_yr`) opens it.
+
+**Compositional variability** (*composition_variability.jl*). Optionally, the host rock (`comp_var_host`) and every
+injected batch (`comp_var_injection`) take a random composition around their defined one. Every component $i$
+(major oxides and trace elements) varies by a relative standard deviation that depends on its mass fraction $w_i$:
+
+$$
+\sigma_i = \min\!\Big(p_{ref}\,\big(w_i / 0.01\big)^{-b},\; p_{max}\Big),
+$$
+
+with $p_{ref}$ = `comp_var_ref_pct` (1σ at 1 wt%), $b$ = `comp_var_exponent` and $p_{max}$ = `comp_var_max_pct`.
+The defaults ($p_{ref}$ = 4 %, $b$ = 0.15) follow the Horwitz curve (relative standard deviation
+$2\,w^{-0.15}$ %, Horwitz, 1982): SiO2 at 66 wt% varies by about 2 %, TiO2 at 0.7 wt% by 4 %, Zr at 150 µg/g by
+7.5 %, La at 29 µg/g by 10 % and Lu at 0.13 µg/g by 22 %. With `comp_var_law = constant`, $\sigma_i = p_{ref}$ for
+every component. Oxide mass fractions are computed from the molar bulk; trace elements use $w = C\,10^{-6}$.
+
+Each component is multiplied by a lognormal factor of mean 1 and relative standard deviation $\sigma_i$,
+
+$$
+f_i = \exp\!\big(s_i\,\xi_i - s_i^2/2\big), \qquad s_i^2 = \ln(1 + \sigma_i^2), \qquad \xi_i \sim \mathcal N(0, 1),
+$$
+
+which keeps every value positive and zero components at zero. The major oxides are then rescaled to their original
+total (closure); trace elements are not. Components are drawn independently, volatiles (H2O, CO2, S) included.
+
+- **Injected magma:** batch $k$ draws its own $\xi_i$ from a generator seeded with (`comp_var_seed`, $k$). A batch's
+  composition therefore depends only on the seed and its number, not on the run length or a resumption. Its
+  drawn bulk and trace elements replace the injection composition in the equilibrium of that batch (Section 12).
+- **Host rock:** the variation is layered in depth. Along the host-profile depths, each $\xi_i$ follows an
+  Ornstein–Uhlenbeck sequence of correlation length $L$ = `comp_var_host_corr_m`,
+  $\xi_{j+1} = r\,\xi_j + \sqrt{1 - r^2}\,\varepsilon_{j+1}$ with $r = e^{-\Delta y/L}$, and every profile depth
+  is equilibrated with its own composition. The profile spacing is reduced to at most $L/4$ when needed, so that the
+  linear interpolation of $\mathbf q(y)$ between depths follows the variation. Inherited zircon follows the Zr of
+  each depth.
+
+The Model properties tab previews $\sigma_i$ against concentration for the injected and host compositions.
 
 ---
 
@@ -240,6 +278,13 @@ $$
 
 with $w_{lens}$ = `lens_thickness_m`. Each injection raises $T_c$ by $\Delta T_c = V_{inj}/I$. That is exactly
 $w_{lens}$ at the chamber centre, so the vertical accretion rate there is $w_{lens}$/`injection_period_yr`.
+
+$w_{lens}$ is the thickness of the **bulk** magma lens. With *Injected material = Equilibrated melt*, only the melt
+of that lens is injected, so its thickness is scaled by the melt fraction of the injected composition at the
+injection temperature and lens pressure, $\phi_{inj} = V_{melt}/(V_{melt} + V_{solid})$ (Section 12):
+$V_{inj} \rightarrow \phi_{inj}\, V_{inj}$. With a time-varying injection temperature, hotter batches therefore
+deliver more melt. The source layer, the injected-volume series and the overpressure recharge all use this scaled
+volume.
 
 ---
 
@@ -444,7 +489,54 @@ is not used when the cell's composition has shifted by more than 0.02 (same meas
 
 *events.jl, body.jl*
 
-Injections happen every `injection_period_yr`, starting at `first_injection_yr`. Each one does the following:
+Injections happen every `injection_period_yr`, starting at `first_injection_yr`.
+
+**Injection temperature through time** (*injection_signal.jl*). With `T_injection_mode = constant` every batch is
+injected at `T_injection_C`. With `signal`, the temperature of a batch injected at time $t$ [yr] is
+
+$$
+T_{inj}(t) = \mathrm{clamp}\big(T_0 + T_1(t) + T_2(t) + T_3(t),\; T_{min},\; T_{max}\big),
+$$
+
+with $T_0$ = `T_injection_C` and three orders:
+
+- **1st order, Gaussian peak:** heating from the base temperature up to a peak, then cooling back,
+  $T_1 = A\,\exp\!\big(-\tfrac12 (t - t_p)^2/s^2\big)$, with $A$ = `T_inj_peak_C` (negative for a cooling trough),
+  peak time $t_p$ = `T_inj_peak_yr`, and $s$ = `T_inj_peak_rise_yr` before the peak and `T_inj_peak_decay_yr` after
+  it (equal widths give a symmetric Gaussian; a short rise and a long decay give fast heating and slow cooling).
+  The pattern can be repeated: with $N$ = `T_inj_peak_cycles` cycles, peaks sit at $t_p + k\,\Delta$
+  ($k = 0 \dots N-1$, $\Delta$ = `T_inj_peak_interval_yr`) and $T_1 = A \max_k g_k(t)$, where $g_k$ is the
+  unit pulse of peak $k$. Taking the strongest pulse rather than their sum keeps every cycle at amplitude $A$ when
+  pulses overlap.
+- **2nd order, sinusoid:** $T_2 = B \sin(2\pi t/P + \varphi)$, with $B$ = `T_inj_sine_C`, period $P$ =
+  `T_inj_sine_period_yr` and phase $\varphi$ = `T_inj_sine_phase_deg` at $t = 0$.
+- **3rd order, random noise:** an Ornstein–Uhlenbeck process of standard deviation $\sigma$ = `T_inj_noise_C`
+  and correlation time $\tau$ = `T_inj_noise_corr_yr`, drawn from `T_inj_noise_seed` on a grid
+  $t_k = k h$, $h = \max(\tau/4,\, 1\ \text{yr})$:
+  $x_0 = \sigma\,\varepsilon_0$, $x_{k+1} = \rho\, x_k + \sigma\sqrt{1-\rho^2}\,\varepsilon_{k+1}$,
+  $\rho = e^{-h/\tau}$, $\varepsilon_k \sim \mathcal N(0,1)$, linearly interpolated in time.
+
+$T_{min}$, $T_{max}$ (`T_inj_min_C`, `T_inj_max_C`) keep the temperature in the range of the thermodynamic model.
+The signal is a function of the options and time only, so the preview in the Injection tab, a run and its resumption
+all use the same temperatures. The temperature of every injection is stored with its source layer and shown in
+*Vital signs*.
+
+At each injection the injected magma is re-equilibrated with MAGEMin at $T_{inj}(t)$ and the lens pressure (once per
+distinct temperature, to 0.1 °C; memoised), or, with injection variability, at its drawn composition for every
+batch (Section 6). With *Equilibrated melt*, the bulk is equilibrated at $T_{inj}(t)$, its
+melt is re-equilibrated and injected (the lens thickness scaled by the bulk melt fraction at $T_{inj}$, Section 7),
+and its trace elements are those of the melt, by mass balance between melt and solids at that equilibrium:
+
+$$
+C_e^{M} = \frac{C_e^{inj}}{w_M + D_e\, w_S},
+$$
+
+where $C_e^{inj}$ is the injected bulk concentration, $w_M$, $w_S$ the melt and solid mass fractions and $D_e$ the
+solid/melt ratio of element $e$ at that point (fluids carry none). With zircon, the melt Zr is capped at the Zr
+saturation of that melt; the excess stays in the residue as zircon. A cooler injection therefore delivers less melt,
+richer in incompatible elements.
+
+Each injection does the following:
 
 1. **Sill insertion.** The chamber opens by $\Delta T_c = V_{inj}/I$ and the opened band is filled with injected magma
    (Sections 8–9).
@@ -495,7 +587,8 @@ connected to each other through cell faces. Three rules complete the definition:
   they crystallise in place or drain by percolation.
 - **Enclosed holes are included.** Chamber cells completely surrounded by the body belong to it, as crystal-rich
   parcels carried by convection.
-- **Host rock is never part of it**, however much it melts. Its melt reaches the chamber only by percolation.
+- **Host rock is never part of it**, however much it melts. It reaches the chamber by percolation and, once
+  disaggregated, by exchange with body magma (Section 17).
 
 The melt fraction used everywhere is the melt volume over melt plus solids:
 $\phi = V_{melt}/(V_{melt} + V_{solid})$.
@@ -665,6 +758,21 @@ composition and enthalpy $h_M$.
 - From the host rock ($f < 0.5$), it is pooled. The chamber is opened by its full-section volume
   $S \sum V$ (sill insertion of that melt, Section 8), and the volume is recorded as *percolated area*.
 
+**(c) Assimilation of the wall rock by partial melting.** How much wall rock reaches the magma depends on how much it
+melts. $\phi$ is the melt fraction of the host cell itself.
+- $\phi \le \phi_{perc}$: nothing leaves.
+- $\phi_{perc} < \phi < \phi_{disagg}$: the drained melt (b) also carries the share $e(\phi)\,\Delta\phi$ of the
+  cell's zircon (grain numbers and masses of every family, inherited grains included), with
+  $e(\phi) = (\phi - \phi_{perc}) / (\phi_{disagg} - \phi_{perc})$: little melt leaves the grains locked in the restite,
+  more melt frees them. The other crystals stay. Zr dissolved in the host melt leaves with it as an element.
+- $\phi \ge \phi_{disagg}$ (`phi_disaggregation`, default 0.4 = $\phi_{lock}$): the wall rock has lost its framework
+  and is assimilated whole. Its content (melt, every crystal phase, zircon, trace elements) is exchanged with the same
+  material volume ($m/\rho$) of mobile-body magma, taken from every body cell in proportion to its material volume
+  (at most half of the body), and spread over the body cells the same way. Mass, enthalpy and volume are conserved and
+  the chamber shape is unchanged; the body magma now in the wall cell cools there or drains back by (b). Only cells that
+  still hold mostly host-origin mass ($m_{host} \ge 0.5\,m$) are assimilated, so a cell already replaced by body magma
+  is not exchanged again.
+
 ---
 
 ## 18. Eruption
@@ -802,6 +910,7 @@ $$
 - degassing (fluid parcels carry no trace elements).
 
 Zircon follows the crystals: a solid parcel of mass $m_p$ takes the fraction $m_p/(m\,w_S)$ of every zircon row.
+Host-rock zircon leaves the wall rock with the drained melt and by disaggregation (Section 17).
 Melt parcels carry no zircon. The exception is a cell that has (almost) no crystals ($w_S \le 10^{-3}$): there the
 zircon follows the melt.
 
@@ -865,9 +974,11 @@ $$
   cores. A family's grains vanish ($N_z^f = 0$) when its zircon is gone.
 - Cells without melt exchange nothing: their zircon is armoured.
 
-**Nucleation.** When the melt is supersaturated ($C > C_{sat}$) and the cell has no zircon,
-$n_{nuc}\,V_M$ grains of radius 1 µm nucleate in the family of the current epoch, $n_{nuc}$ being
-`zircon_nucleation_density`. Their mass is taken from the melt.
+**Nucleation.** When the melt exceeds the nucleation supersaturation, $C > S_{nuc}\,C_{sat}$ ($S_{nuc}$ =
+`zircon_nucleation_supersat`, default 1.1), grains of radius 1 µm nucleate once per step in the family of the current
+epoch, up to $n_{nuc}\,V_M$ grains in that family, $n_{nuc}$ being `zircon_nucleation_density`. This also happens where
+older grains are present: few large grains (inherited cores, for example) take up Zr too slowly to keep the melt at
+saturation, and the melt would otherwise stay supersaturated for thousands of years. Their mass is taken from the melt.
 
 **Eruption sampling and synthetic analyses.** The erupted parcels carry their zircon rows, and these are stored
 with the eruption layer. The eruptions of one output (since the previous output) are merged into one sample. All ages
@@ -906,8 +1017,61 @@ older by the time since they erupted, and the eruptions of the selected output a
 
 The *Trace elements* figure shows each eruption's REE or all trace elements (bulk erupted material, Zr in zircon
 included), normalised to CI chondrite (McDonough & Sun 1995), to primitive mantle (Sun & McDonough 1989, or McDonough & Sun 1995) or to the
-injected magma, with the injected magma as reference. All zircon and
-trace-element figures show only the eruptions of the selected output, i.e. those since the previous output.
+injected magma, with the injected magma as reference. The zircon ages and trace-element figures show only the
+eruptions of the selected output, i.e. those since the previous output.
+
+**Eruption sequence (Eruption → Sequence),** *sequence.jl, eruption_age.jl, app_sequence.jl*. These figures cover
+every zircon-bearing eruption up to the selected output, not only those of the selected output. Ages are measured
+from the reference time $t_{ref}$ as above, and the eruptions of the selected output are drawn in red. A sample is
+one eruption, or, with "one sample per output", the eruptions of one output merged as above. Its eruption age is
+$a_e = (t_{ref} - t_e)/10^3$ kyr, where $t_e$ is the time of its (last) eruption. Only the single spots are used; the
+zoned grains are not drawn.
+
+1. **Zircon age vs eruption age.** Up to 40 samples, one violin of the single-spot ages per sample at its eruption
+   age, with the spots; above, the 5–95 % and 25–75 % bands and the median of the spot ages along the sequence, with
+   the spots of the selected output. The median and 5–95 % ages of the erupted zircon mass (no analytical noise) and
+   the line zircon age = eruption age are drawn on both. The distance above that line is the time between
+   crystallisation and eruption. The right axis shows the temperature of every injection (Section 12).
+2. **Zircon statistics.** From the erupted zircon mass, without analytical noise, each age bin being spread uniformly
+   over the part of the bin before $t_e$ (the moments include that spread exactly):
+   - the 5–95 % ages and the mass-weighted mean age $\bar a$, shown relative to the eruption: the mean residence time
+     is $\bar a - a_e$; the age of the youngest zircon;
+   - the skewness and excess kurtosis of the age distribution, which depend on the magma flux and reservoir size
+     (Caricchi et al. 2014);
+   - the erupted zircon mass split into three parts that add up to 100 %: autocrysts (crystallised since the
+     previous eruption), antecrysts (crystallised before it, i.e. recycled from an earlier stage of the reservoir) and
+     inherited zircon. In the csv table, `antecryst_fraction` is the antecryst share of the non-inherited zircon and
+     `inherited_fraction` the inherited share of all zircon.
+
+   The injection temperature is drawn on the right axis of the top panel. The second panel repeats the top one with
+   the number of host-rock cells feeding the chamber on the right axis (the cells of the "host feeding the chamber"
+   class of the material map: host cells with melt fraction above $\phi_{perc}$ or that gave melt to the chamber in
+   the last step), counted at every stored output, so the residence times can be compared with the supply of
+   host-rock melt and zircon. Each panel has its legend below it.
+
+   From the synthetic spots: the weighted mean ± 2σ and the MSWD.
+3. **Eruption-age estimators.** The eruption age is estimated from the synthetic spots of each sample and compared with
+   $a_e$:
+   - **youngest grain:** the youngest spot and its σ;
+   - **youngest cluster YC2σ(3+)** (Dickinson & Gehrels 2009): the weighted mean of the youngest group of at least
+     three spots that overlap at 2σ;
+   - **weighted mean** of all autocryst and antecryst spots;
+   - **Bayesian** (Keller et al. 2018): the spots are taken as draws from a uniform crystallisation distribution
+     between the ages $a < b$, each observed with its Gaussian σ, so that the likelihood of a spot $x_i$ is
+     $$
+     p(x_i \mid a, b) = \frac{\Phi\big((b - x_i)/\sigma_i\big) - \Phi\big((a - x_i)/\sigma_i\big)}{b - a}.
+     $$
+     $(a, b)$ are sampled by Metropolis with a flat prior (20 000 steps, the first 5 000 used to tune the step size
+     and discarded). The eruption age is the posterior mean of $a$, the end of crystallisation, and its σ the
+     posterior standard deviation.
+
+   The top panel shows estimate − $a_e$ ± 2σ per sample, with the mean bias, RMS error and fraction within 2σ of each
+   estimator. The lower panels repeat the test with random subsets of $N$ spots (N = 3 … 1000, up to the number of
+   synthetic grains; 8 subsets per sample, at most 20 samples spread over the sequence, 4 000 Metropolis steps), and
+   show the median absolute error and the 2σ coverage against $N$. Results are memoised per eruption.
+
+The **Sequence table (csv)** button writes one row per sample: eruption times, age, erupted area and temperature,
+spot counts, the statistics above, and every estimate with its σ and error.
 
 ---
 
@@ -965,7 +1129,17 @@ Reported diagnostics:
 | budget error | (injected + percolated − chamber − erupted) / (injected + percolated) |
 
 All of them stay at round-off level, around $10^{-13}$ for mass and trace elements and $10^{-15}$ for enthalpy, in
-the test runs. The trace-element error checks every transfer between melt, crystals, zircon, fluid and the outside;
+the test runs.
+
+**Volume consistency and assimilation** (Diagnostics → Volume & assimilation, computed at every stored output):
+- the fill ratio $\sum m/\rho \,/\, \sum A$ of the mobile body, of the mush and cumulate (chamber cells entirely inside
+  the outline, outside the body) and of the whole chamber (cells weighted by $f$). Mass is conserved exactly, but the
+  material volume of a cell can differ from its area (crystallisation shrinkage, drainage); 1 means consistent;
+- the host-origin mass fraction of the mobile body, $\sum_B m_{host} / \sum_B m$, from the $m_{host}$ row (Section 5);
+  every erupted layer records its host-origin mass too;
+- the area-weighted mean Zr supersaturation $C/C_{sat}$ of the body melt.
+
+The trace-element error checks every transfer between melt, crystals, zircon, fluid and the outside;
 the zircon exchange moves Zr between the element row and the zircon rows without changing their sum.
 
 ---
@@ -1018,6 +1192,7 @@ time span, total area, mean temperature and summed composition on hover.
 - vital signs (temperatures, melt fraction);
 - convection (Nu, Ra, body, percolated, settled and cumulate areas);
 - energy budget and conservation diagnostics;
+- volume consistency and assimilation (fill ratios, host-origin fraction of the body, Zr supersaturation; Section 21);
 - the cumulate log: one bar per piling event (cumulate grouped by lock-up time), stacked from the oldest at the
   base without gaps, split into the vol% of each solid phase.
 
@@ -1099,6 +1274,13 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
 | `geotherm_gradient_C_km` |  20  | geothermal gradient |
 | `k_magma`, `k_host` | 2.0, 2.5 | conductivities |
 | `rho_*`, `cp_*` | 2600/2800, 1200/1000 | constant-mode properties only |
+| `comp_var_host`, `comp_var_injection` | off, off | random host (layered) and injected (per batch) compositions |
+| `comp_var_law` | scaled | scaled ($\sigma \propto w^{-b}$) or constant |
+| `comp_var_ref_pct` | 4 | 1σ at 1 wt% (%), or 1σ of every component with the constant law |
+| `comp_var_exponent` | 0.15 | concentration exponent $b$ |
+| `comp_var_max_pct` | 50 | upper bound of 1σ (%) |
+| `comp_var_host_corr_m` | 500 | vertical correlation length of the host variation |
+| `comp_var_seed` | 1 | random seed of the compositions |
 
 **Injection**
 
@@ -1106,8 +1288,15 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
 |---|---|---|
 | `injection_period_yr` | 1000 | time between injections |
 | `first_injection_yr` | 0 | first injection |
-| `T_injection_C` |  1200  | injection temperature |
-| `lens_thickness_m` | 100 | thickness of each injected lens at its centre |
+| `T_injection_C` |  1200  | injection temperature (base of the signal) |
+| `T_injection_mode` | constant | constant temperature, or time signal |
+| `T_inj_peak_C`, `T_inj_peak_yr` | 0, 50 000 | 1st order: Gaussian peak amplitude above the base, and peak time |
+| `T_inj_peak_rise_yr`, `T_inj_peak_decay_yr` | 10 000, 10 000 | 1st order: 1σ before (heating) and after (cooling) the peak |
+| `T_inj_peak_cycles`, `T_inj_peak_interval_yr` | 1, 30 000 | 1st order: number of repeated peaks, and time between peaks |
+| `T_inj_sine_C`, `T_inj_sine_period_yr`, `T_inj_sine_phase_deg` | 0, 10 000, 0 | 2nd order: sinusoid amplitude, period, phase |
+| `T_inj_noise_C`, `T_inj_noise_corr_yr`, `T_inj_noise_seed` | 0, 2 000, 1 | 3rd order: 1σ, correlation time, seed |
+| `T_inj_min_C`, `T_inj_max_C` | 700, 1400 | bounds of the injection temperature |
+| `lens_thickness_m` | 100 | thickness of each injected (bulk) lens at its centre; × melt fraction with equilibrated-melt injection |
 | `injection_target` | body | mobile body (sill in place if none) or in place |
 | `injection_melt_only` | off | inject the bulk as defined, or only its equilibrated melt |
 
@@ -1118,6 +1307,7 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
 | `phi_lock` |  0.4  | lock-up melt fraction |
 | `phi_perc` | 0.07 | melt connectivity threshold |
 | `phi_erupt` |  0.6  | eruptible mean melt fraction of the body |
+| `phi_disaggregation` | 0.4 | host melt fraction above which the wall rock is assimilated whole (Section 17) |
 | `erupt_frac` |  0.2  | erupted fraction of the body volume per event |
 | `erupt_crystal_frac` |  1  | erupted crystal fraction χ (0 melt only, 1 bulk) |
 | `fluid_treatment` | removed | free fluid removed or retained |
@@ -1160,6 +1350,7 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
 | `te_elements`, `te_injection_ppm`, `te_host_ppm` | tonalite / basalt | element list and injected and host compositions (µg/g) |
 | `zircon_age_bin_yr` | 1000 | width of the zircon age bins |
 | `zircon_nucleation_density` | 1e8 | grains nucleated per m³ of melt |
+| `zircon_nucleation_supersat` | 1.1 | supersaturation C/C_sat above which zircon nucleates |
 | `zircon_host_radius_um` | 50 | radius of the inherited host-rock zircon |
 | `zircon_inherited_age_Ma` | 300 | age shown for inherited zircon |
 | `zircon_synthetic_grains` | 100 | synthetic single spots and zoned grains drawn per eruption |
@@ -1182,6 +1373,7 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
 | cell equilibration | ≤ 3 iterations, 1 K | Section 12 |
 | body mixing | ≤ 8 iterations, 0.05 K, steps ≤ 200 K | Section 12 |
 | routing swap cap | 0.5 of the body area | Section 12 |
+| disaggregation: minimum host-origin mass fraction | 0.5 | Section 17 |
 | mobile body: chamber fraction | ≥ 0.5 | Section 13 |
 | cumulate label threshold | 0.5 | Section 16 |
 | unlock margin | 0.05 above φ_lock | Section 16 |
@@ -1213,8 +1405,10 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
   at the Darcy rate; the compaction length and matrix viscosity are not modelled.
 - **Grid resolution.** A sill thinner than $h_{min}$ shares its cells with older material, which speeds up its early
   cooling.
-- **Assimilation.** Host rock enters the chamber only as percolated melt; bulk assimilation of wall rock is not
-  modelled.
+- **Assimilation.** Wall rock is assimilated through its partial melting: drained melt with the zircon it frees, and
+  whole disaggregated rock above `phi_disaggregation` (Section 17). Mechanical stoping of unmelted rock is not
+  modelled. Cells cut by the chamber outline hold magma and host rock in one content vector, so the remap also moves
+  some host rock into the chamber as the outline moves; the host-origin row measures everything that reaches it.
 - **Trace elements.** Partitioning is at equilibrium with the KD model at each MAGEMin point; when fluid is present
   its share of the mass is lumped with the crystals in the `TE_prediction` ratio. Zircon does not feed back on the
   major elements (its SiO₂ is ignored, about 0.03 wt% of the magma for 200 ppm Zr).
@@ -1243,6 +1437,8 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
   [doi:10.1093/petrology/egu036](https://doi.org/10.1093/petrology/egu036)
 - Burgisser, A., & Bergantz, G. W. (2011). A rapid mechanism to remobilize and homogenize highly crystalline magma
   bodies. *Nature*, 471, 212–215. [doi:10.1038/nature09799](https://doi.org/10.1038/nature09799)
+- Caricchi, L., Simpson, G., & Schaltegger, U. (2014). Zircons reveal magma fluxes in the Earth's crust. *Nature*,
+  511, 457–461.
 - Cheadle, M. J., Elliott, M. T., & McKenzie, D. (2004). Percolation threshold and permeability of crystallizing
   igneous rocks: the importance of textural equilibrium. *Geology*, 32, 757–760.
   [doi:10.1130/G20495.1](https://doi.org/10.1130/G20495.1)
@@ -1250,6 +1446,8 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
   Mineralogy and Petrology*, 177. [doi:10.1007/s00410-022-01925-6](https://doi.org/10.1007/s00410-022-01925-6)
 - Degruyter, W., & Huber, C. (2014). A model for eruption frequency of upper crustal silicic magma chambers. *Earth
   and Planetary Science Letters*, 403, 117–130. [doi:10.1016/j.epsl.2014.06.047](https://doi.org/10.1016/j.epsl.2014.06.047)
+- Dickinson, W. R., & Gehrels, G. E. (2009). Use of U–Pb ages of detrital zircons to infer maximum depositional ages
+  of strata: a test against a Colorado Plateau Mesozoic database. *Earth and Planetary Science Letters*, 288, 115–125.
 - Druitt, T. H., & Sparks, R. S. J. (1984). On the formation of calderas during ignimbrite eruptions. *Nature*, 310,
   679–681. [doi:10.1038/310679a0](https://doi.org/10.1038/310679a0)
 - Giordano, D., Russell, J. K., & Dingwell, D. B. (2008). Viscosity of magmatic liquids: a model. *Earth and Planetary
@@ -1257,9 +1455,13 @@ in `saved_states/mageres/` (`mageres_save_options` / `mageres_load_options`).
 - Holland, T. J. B., Green, E. C. R., & Powell, R. (2018). Melting of peridotites through to granites: a simple
   thermodynamic model in the system KNCFMASHTOCr. *Journal of Petrology*, 59, 881–900.
   [doi:10.1093/petrology/egy048](https://doi.org/10.1093/petrology/egy048)
+- Horwitz, W. (1982). Evaluation of analytical methods used for regulation of foods and drugs. *Analytical
+  Chemistry*, 54, 67A–76A.
 - Jellinek, A. M., & DePaolo, D. J. (2003). A model for the origin of large silicic magma chambers: precursors of
   caldera-forming eruptions. *Bulletin of Volcanology*, 65, 363–381.
   [doi:10.1007/s00445-003-0277-y](https://doi.org/10.1007/s00445-003-0277-y)
+- Keller, C. B., Schoene, B., & Samperton, K. M. (2018). A stochastic sampling approach to zircon eruption age
+  interpretation. *Geochemical Perspectives Letters*, 8, 31–35.
 - Kerr, R. C. (1995). Convective crystal dissolution. *Contributions to Mineralogy and Petrology*, 121, 237–246.
   [doi:10.1007/BF02688239](https://doi.org/10.1007/BF02688239)
 - Lejeune, A.-M., & Richet, P. (1995). Rheology of crystal-bearing silicate melts: an experimental study at high

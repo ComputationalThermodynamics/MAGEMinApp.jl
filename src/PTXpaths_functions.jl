@@ -718,6 +718,11 @@ function get_data_plot_isoS_path()
     return df_path_plot
 end
 
+function assim_step_weight(A::Real, n::Integer, j::Integer)
+    d = (1.0 - A) * n + A * j
+    return d > 0.0 ? A / d : 0.0
+end
+
 function compute_new_PTXpath(   nsteps,     PTdata,     mode,       bulk_ini,   bulk_assim, oxi,    phase_selection,    assim, var_buffer,
                                 dtb,        dataset,    bufferType, solver,
                                 verbose,    bufferN,    scp,
@@ -736,7 +741,7 @@ function compute_new_PTXpath(   nsteps,     PTdata,     mode,       bulk_ini,   
 
         global Out_PTX, ph_names_ptx, fracEvol, compo_matrix, removedBulk, assimFrac
         global Out_TE_PTX, all_TE_ph_ptx, C_ext_TE_PTX
-        global Out_O18_PTX, all_O18_ph_ptx, O18_ext_PTX
+        global Out_O18_PTX, all_O18_ph_ptx, O18_ext_PTX, O18_resets_PTX
         global Rad_PTX
 
 
@@ -786,6 +791,7 @@ function compute_new_PTXpath(   nsteps,     PTdata,     mode,       bulk_ini,   
             o18_on      = !isnothing(o18)
             Out_O18_PTX = o18_on ? Vector{MAGEMin_C.out_O18}(undef, n_tot) : MAGEMin_C.out_O18[]
             O18_ext_PTX = [(0.0, NaN) for _ in 1:n_tot]
+            O18_resets_PTX = Int[]
             all_O18_ph_ptx = String[]
             δ_cur       = o18_on ? o18.δ : NaN
             O_abs       = 1.0
@@ -1028,8 +1034,12 @@ function compute_new_PTXpath(   nsteps,     PTdata,     mode,       bulk_ini,   
                      bulkte_cur = (1.0 - w_te) .* bulkte_cur .+ w_te .* bulkte_ass_a
                  end
                  if o18_on
-                     δ_cur, gain = o18_mix_assim(calcUnit == "wt" ? mol2wt(bulk, oxi) : bulk, bulk_assim_calc, Add[1], δ_cur, o18.δ_ass, oxi, calcUnit)
-                     O_abs      *= gain
+                     if Add[1] >= 1.0
+                         δ_cur, O_abs = o18.δ_ass, 1.0
+                     else
+                         δ_cur, gain = o18_mix_assim(calcUnit == "wt" ? mol2wt(bulk, oxi) : bulk, bulk_assim_calc, Add[1], δ_cur, o18.δ_ass, oxi, calcUnit)
+                         O_abs      *= gain
+                     end
                  end
                  bulk   .= to_mol( (1.0 - Add[1]) .* (calcUnit == "wt" ? mol2wt(bulk, oxi) : bulk) .+ Add[1] .* bulk_assim_calc )
             end
@@ -1054,11 +1064,7 @@ function compute_new_PTXpath(   nsteps,     PTdata,     mode,       bulk_ini,   
             k = 1
             for i = 1:np-1
                 # if we assimilate a second bulk then we compute the assimilated fraction per step
-                if assim == "true"
-                    A       = Add[i+1]
-                    val     = A / (1.0 - A)
-                    step    = val/(nsteps+1)
-                end
+                A = assim == "true" ? Add[i+1] : 0.0
 
                 @showprogress desc="Computing PTX path: point $i to $np " for j = 1:nsteps+1
                     P = Pres[i] + (j-1)*( (Pres[i+1] - Pres[i])/ (nsteps+1) )
@@ -1069,15 +1075,20 @@ function compute_new_PTXpath(   nsteps,     PTdata,     mode,       bulk_ini,   
                     end
 
                     if assim == "true"
-                        w_assim = step ./ (1.0 .+ step .* j)
+                        w_assim = assim_step_weight(A, nsteps + 1, j)
                         if te_enabled
                             w_te       = te_assim_wt_frac(bulk, w_assim)
                             rad_on && rad_assimilate!(R_rad, rad_sys, bulkte_cur, bulkte_ass_a, w_te)
                             bulkte_cur = (1.0 - w_te) .* bulkte_cur .+ w_te .* bulkte_ass_a
                         end
                         if o18_on
-                            δ_cur, gain = o18_mix_assim(calcUnit == "wt" ? mol2wt(bulk, oxi) : bulk, bulk_assim_calc, w_assim, δ_cur, o18.δ_ass, oxi, calcUnit)
-                            O_abs      *= gain
+                            if w_assim >= 1.0
+                                δ_cur, O_abs = o18.δ_ass, 1.0
+                                push!(O18_resets_PTX, k)
+                            else
+                                δ_cur, gain = o18_mix_assim(calcUnit == "wt" ? mol2wt(bulk, oxi) : bulk, bulk_assim_calc, w_assim, δ_cur, o18.δ_ass, oxi, calcUnit)
+                                O_abs      *= gain
+                            end
                         end
                         bulk   .= to_mol( (1.0 .- w_assim) .* (calcUnit == "wt" ? mol2wt(bulk, oxi) : bulk) .+ w_assim .* bulk_assim_calc )
                     end
@@ -1139,7 +1150,7 @@ function compute_new_PTXpath(   nsteps,     PTdata,     mode,       bulk_ini,   
 
 
                     if assim == "true"
-                        alpha        = step / (1.0 + step * j)
+                        alpha        = assim_step_weight(A, nsteps + 1, j)
                         assimFrac[k] = k == 1 ? alpha : (1.0 - alpha) * assimFrac[k-1] + alpha
                     end
 
@@ -1971,6 +1982,7 @@ function get_data_plot(display_mode, sysunit)
 
      data_plot_ptx[n_ph+1] = scatter(   x               = x,
                                     name            = "removed %",
+                                    meta            = "ptx-ref",
                                     y               = fracEvol[:,2].*100.0, 
                                     hoverinfo       = "skip",
                                     mode            = "lines",
@@ -1981,6 +1993,7 @@ function get_data_plot(display_mode, sysunit)
      data_plot_ptx[n_ph+2] = scatter(   x               = x,
                                     y               = fracEvol[:,1].*100.0, 
                                     name            = "remaining %",
+                                    meta            = "ptx-ref",
                                     hoverinfo       = "skip",
                                     mode            = "lines",
                                     line            = attr( color   = "black", 
@@ -2282,6 +2295,7 @@ function get_data_comp_rm_plot()
     end
     data_comp_rm_plot[n_ox+1] = scatter(    x               = x,
                                             name            = "removed %",
+                                            meta            = "ptx-ref",
                                             y               = fracEvol[:,2].*100.0, 
                                             hoverinfo       = "skip",
                                             mode            = "lines",
@@ -2292,6 +2306,7 @@ function get_data_comp_rm_plot()
     data_comp_rm_plot[n_ox+2] = scatter(    x               = x,
                                             y               = fracEvol[:,1].*100.0, 
                                             name            = "remaining %",
+                                            meta            = "ptx-ref",
                                             hoverinfo       = "skip",
                                             mode            = "lines",
                                             line            = attr( color   = "black", 
@@ -2351,6 +2366,7 @@ function get_data_comp_rm_int_plot()
     end
     data_comp_rm_in_plot[n_ox+1] = scatter( x               = x,
                                             name            = "removed %",
+                                            meta            = "ptx-ref",
                                             y               = fracEvol[:,2].*100.0, 
                                             hoverinfo       = "skip",
                                             mode            = "lines",
@@ -2361,6 +2377,7 @@ function get_data_comp_rm_int_plot()
      data_comp_rm_in_plot[n_ox+2] = scatter(    x               = x,
                                                 y               = fracEvol[:,1].*100.0, 
                                                 name            = "remaining %",
+                                                meta            = "ptx-ref",
                                                 hoverinfo       = "skip",
                                                 mode            = "lines",
                                                 line            = attr( color   = "black", 

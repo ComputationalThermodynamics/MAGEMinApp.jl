@@ -115,7 +115,7 @@ end
 
 function read_reaction_presets_file(path::String)
     try
-        return normalize_reaction_presets(JSON.parsefile(path))
+        return normalize_reaction_presets(JSON.parse(read(path, String)))
     catch
         @warn "Failed to parse reaction line style presets" path=path
         return nothing
@@ -311,7 +311,7 @@ reaction_preset_file_dirs() = unique([joinpath(pkg_dir, "user_data"), mageminapp
 
 function reaction_preset_file_presets(path::String)
     raw = try
-        JSON.parsefile(path)
+        JSON.parse(read(path, String))
     catch
         return nothing
     end
@@ -361,7 +361,7 @@ function delete_file_reaction_preset!(key)
     name = key[nextind(key, i):end]
     isfile(path) || return "File not found: $(path)", false
     raw = try
-        JSON.parsefile(path)
+        JSON.parse(read(path, String))
     catch
         return "Could not read $(path)", false
     end

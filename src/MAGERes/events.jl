@@ -139,12 +139,17 @@ end
 """
     mageres_inject!(st::MAGEResState)
 
-    Inject one magma batch: open the chamber, route it to the body if selected, re-equilibrate, update
-    convection, and record the source layer and event. Returns the injected volume.
+    Inject one magma batch at the injection temperature of the current time (the injected magma is equilibrated at
+    that temperature first): open the chamber, route it to the body if selected, re-equilibrate, update convection,
+    and record the source layer and event. With only the equilibrated melt injected, the lens thickness is scaled by
+    the melt fraction of the injected composition at that temperature. Returns the injected volume.
 """
 function mageres_inject!(st::MAGEResState)
     o   = st.opts
-    V   = mageres_injection_volume(o)
+    T   = mageres_injection_T(o, st.t)
+    phi = st.thermo === nothing ? 1.0 :
+          mageres_injection_equilibrium!(st.thermo, o, T; batch = st.chamber.n_injections + 1)
+    V   = mageres_injection_volume(o, phi)
     led = mageres_apply_event!(st, V / st.chamber.I; mode = :inject)
     if st.thermo !== nothing
         th = st.thermo
@@ -161,8 +166,8 @@ function mageres_inject!(st::MAGEResState)
     end
     st.chamber.n_injections += 1
     st.erupt_armed           = true
-    push!(st.source.layers, MAGEResLayer(st.t, V, o.T_injection_C, MAGERES_SYMMETRY .* led.injected[mageres_ox_rows(st)],
-                                         MAGERES_SYMMETRY .* led.injected[mageres_tracer_rows(st)]))
+    push!(st.source.layers, MAGEResLayer(st.t, V, T, MAGERES_SYMMETRY .* led.injected[mageres_ox_rows(st)],
+                                         MAGERES_SYMMETRY .* mageres_layer_tracers(st, led.injected)))
     mageres_record!(st, :injection, V)
     return V
 end
@@ -181,7 +186,7 @@ function mageres_extract!(st::MAGEResState, V::Float64; mode::Symbol = :remove)
     st.chamber.n_extractions += 1
     Tx = led.extracted[MAGERES_IC] > 0 ? led.extracted[MAGERES_IE] / led.extracted[MAGERES_IC] - MAGERES_T0_K : NaN
     push!(st.pluton.layers, MAGEResLayer(st.t, Vx, Tx, MAGERES_SYMMETRY .* led.extracted[mageres_ox_rows(st)],
-                                         MAGERES_SYMMETRY .* led.extracted[mageres_tracer_rows(st)]))
+                                         MAGERES_SYMMETRY .* mageres_layer_tracers(st, led.extracted)))
     mageres_record!(st, :extraction, Vx)
     return Vx
 end

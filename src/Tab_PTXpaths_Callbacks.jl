@@ -1410,7 +1410,7 @@ function Tab_PTXpaths_Callbacks(app)
             global Out_PTX, ph_names_ptx, phase_infos_PTX, layout_ptx, layout_extracted_ptx, data_plot_ptx, fracEvol, removedBulk, layout_rm_ptx, data_comp_rm_plot, layout_rm_int_ptx, data_comp_rm_int_plot
             global layout_path, figIsoSPath
             global Out_TE_PTX, all_TE_ph_ptx, C_ext_TE_PTX
-            global Out_O18_PTX, all_O18_ph_ptx, O18_ext_PTX
+            global Out_O18_PTX, all_O18_ph_ptx, O18_ext_PTX, O18_resets_PTX
             global Rad_PTX
 
             bufferN                     = Float64(bufferN)               # convert buffer_n to float
@@ -3095,7 +3095,9 @@ function Tab_PTXpaths_Callbacks(app)
         out = Out_PTX[k]
         dN, δe = O18_ext_PTX[k]
         head = "**Step $k**: P = $(round(display_pressure(out.P_kbar), digits = 3)) $(pressure_unit_label()), T = $(round(out.T_C, digits = 1)) °C\n"
-        ext  = dN > 0.0 && isfinite(δe) ? "\nextracted at this step: δ¹⁸O = $(round(δe, digits = 2)) ‰ ($(round(100 * dN, digits = 2)) % of the initial oxygen)\n" : ""
+        r    = o18_reset_before(k)
+        ref  = r > 0 ? "the oxygen of the system replaced by the assimilant at step $(r)" : "the initial oxygen"
+        ext  = dN > 0.0 && isfinite(δe) ? "\nextracted at this step: δ¹⁸O = $(round(δe, digits = 2)) ‰ ($(round(100 * dN, digits = 2)) % of $(ref))\n" : ""
         return get_o18_point_plot(Out_O18_PTX[k]), head * get_o18_point_info(Out_O18_PTX[k]) * ext
     end
 
@@ -3204,6 +3206,41 @@ function Tab_PTXpaths_Callbacks(app)
         mkpath(output_dir[1])
         rad_ptx_export_csv(output_dir[1] * String(strip(fname)) * "_" * String(something(dtb, "")) * "_PTX_radiogenic.csv")
         return true, false
+    end
+
+    for gid in ("ptx-plot", "ptx-extracted-plot")
+        callback!(
+            """
+            function(restyle) {
+                var gd = document.querySelector('#$(gid) .js-plotly-plot');
+                if (!gd || !gd.data || !gd.data.length) { return window.dash_clientside.no_update; }
+                var sums = {}, any = false, top = 0;
+                gd.data.forEach(function(t) {
+                    if (t.meta === 'ptx-ref' || t.visible === false || t.visible === 'legendonly' || !t.y) { return; }
+                    any = true;
+                    var stacked = !!t.stackgroup || t.type === 'bar';
+                    for (var k = 0; k < t.y.length; k++) {
+                        var y = Number(t.y[k]);
+                        if (!isFinite(y)) { continue; }
+                        if (stacked) {
+                            var key = t.x ? String(t.x[k]) : String(k);
+                            sums[key] = (sums[key] || 0) + y;
+                        } else {
+                            top = Math.max(top, y);
+                        }
+                    }
+                });
+                Object.keys(sums).forEach(function(k) { top = Math.max(top, sums[k]); });
+                if (!any || !(top > 0)) { return window.dash_clientside.no_update; }
+                Plotly.relayout(gd, {'yaxis.autorange': false, 'yaxis.range': [0, top >= 99.5 ? 100 : top]});
+                return top;
+            }
+            """,
+            app,
+            Output("$(gid)-rescale", "data"),
+            Input(gid, "restyleData"),
+            prevent_initial_call = true,
+        )
     end
 
     return app

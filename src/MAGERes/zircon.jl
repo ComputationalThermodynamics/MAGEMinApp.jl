@@ -129,8 +129,10 @@ end
 
     Grow, nucleate or dissolve the zircon families of cell `c` over `dt` [s] at `T_C` [°C], exchanging Zr with the
     melt (and the solids in equilibrium with it) by rate-limited relaxation toward saturation, shared between the
-    families by their exchange rates. Growth goes to age bin `jb`, nucleation to family `fn`, and dissolution removes
-    the youngest zircon of each family first. Returns the zircon mass change [kg].
+    families by their exchange rates. Growth goes to age bin `jb` and dissolution removes the youngest zircon of each
+    family first. When the melt exceeds `zircon_nucleation_supersat` × saturation, grains of radius
+    `MAGERES_ZRC_NUC_RADIUS` nucleate once per step in family `fn` up to `zircon_nucleation_density` per m³ of melt,
+    whether or not the cell already holds zircon. Returns the zircon mass change [kg].
 """
 function mageres_zircon_cell!(st::MAGEResState, c::Int, T_C::Float64, dt::Float64, jb::Int, fn::Int,
                               convecting::Bool)
@@ -158,6 +160,7 @@ function mageres_zircon_cell!(st::MAGEResState, c::Int, T_C::Float64, dt::Float6
     dMf   = zeros(K)
     t     = 0.0
     total = 0.0
+    nucleated = false
     for _ in 1:MAGERES_ZRC_MAX_SUBSTEPS
         t < dt || break
         Z = Q[iz, c]
@@ -171,15 +174,17 @@ function mageres_zircon_cell!(st::MAGEResState, c::Int, T_C::Float64, dt::Float6
             kf[f] = a > 0 ? mageres_zircon_rate_constant(a, N, D, Pe, p.rho_M, Cs, m_eff) : 0.0
         end
         k = sum(kf)
-        if C > Cs && k <= 0
-            Nn = o.zircon_nucleation_density * VM
+        if !nucleated && C > o.zircon_nucleation_supersat * Cs
+            nucleated = true
+            Nn = o.zircon_nucleation_density * VM - Q[rN[fn], c]
             ms = Nn * MAGERES_ZRC_RHO * 4 / 3 * π * MAGERES_ZRC_NUC_RADIUS^3
-            Cz * ms < Z - Cs * m_eff || break
-            Q[rN[fn], c]      = Nn
-            Q[rz[fn][jb], c] += ms
-            Q[iz, c]         -= Cz * ms
-            total            += ms
-            continue
+            if Nn > 0 && Cz * ms < Z - Cs * m_eff
+                Q[rN[fn], c]     += Nn
+                Q[rz[fn][jb], c] += ms
+                Q[iz, c]         -= Cz * ms
+                total            += ms
+                continue
+            end
         end
         k > 0 || break
         h     = dt - t
@@ -362,15 +367,15 @@ function mageres_zircon_grain(te::MAGEResTE, o::MAGEResOptions, f::Int, m::Vecto
 end
 
 """
-    mageres_zircon_samples(st::MAGEResState; t_ref = st.t)
+    mageres_zircon_samples(st::MAGEResState; t_ref = st.t, zoned = true)
 
     One MAGEResZirconSample per eruption of `st` with zircon: `st.opts.zircon_synthetic_grains` synthetic single-spot
-    ages drawn from the erupted zircon mass (uniformly inside each age bin), and as many zoned grains drawn from the
-    families by grain number, analysed with spots of `st.opts.zircon_spot_um`. Ages are measured before the reference
+    ages drawn from the erupted zircon mass (uniformly inside each age bin), and (with `zoned`) as many zoned grains
+    drawn from the families by grain number, analysed with spots of `st.opts.zircon_spot_um`. Ages are measured before the reference
     time `t_ref` [yr] (the latest output) with the analytical uncertainty of the dating method. Reproducible per
     eruption.
 """
-function mageres_zircon_samples(st::MAGEResState; t_ref::Float64 = st.t)
+function mageres_zircon_samples(st::MAGEResState; t_ref::Float64 = st.t, zoned::Bool = true)
     te = mageres_te(st)
     (te === nothing || !te.zircon) && return MAGEResZirconSample[]
     n   = st.opts.zircon_synthetic_grains
@@ -385,7 +390,7 @@ function mageres_zircon_samples(st::MAGEResState; t_ref::Float64 = st.t)
         ages     = mageres_zircon_bin_ages(te, l.t, t_ref)
         grains   = Float64[]
         sigma    = Float64[]
-        zoned    = MAGEResZirconGrain[]
+        zgrains  = MAGEResZirconGrain[]
         n_inh    = 0
         if tot > 0
             rng = MersenneTwister(k)
@@ -403,16 +408,16 @@ function mageres_zircon_samples(st::MAGEResState; t_ref::Float64 = st.t)
                 end
             end
             ok = [f for f in 1:te.n_fam if fam_N[f] > 0 && sum(fam_mass[f]) > 0]
-            if !isempty(ok)
+            if zoned && !isempty(ok)
                 wn = cumsum(fam_N[ok]) ./ sum(fam_N[ok])
                 for _ in 1:n
                     f = ok[min(searchsortedfirst(wn, rand(rng)), length(ok))]
-                    push!(zoned, mageres_zircon_grain(te, st.opts, f, fam_mass[f], fam_N[f], l.t, t_ref, rng))
+                    push!(zgrains, mageres_zircon_grain(te, st.opts, f, fam_mass[f], fam_N[f], l.t, t_ref, rng))
                 end
             end
         end
         push!(out, MAGEResZirconSample(l.t, mass, ages, inh, sum(fam_N), grains, sigma, n_inh, fam_N, fam_mass,
-                                       zoned, l.t, 1))
+                                       zgrains, l.t, 1))
     end
     return out
 end
