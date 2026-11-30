@@ -525,6 +525,10 @@ function o18_mix_assim(bulk_calc, assim_calc, w, δ, δ_ass, oxi, calcUnit)
     return (O_c * δ + O_a * δ_ass) / (O_c + O_a), (O_c + O_a) / ((1.0 - w) * O(bulk_calc))
 end
 
+O18_resets_PTX = Int[]
+
+o18_reset_before(k) = (i = findlast(<=(k), O18_resets_PTX); isnothing(i) ? 0 : O18_resets_PTX[i])
+
 """
     o18_ptx_available()
 
@@ -588,10 +592,14 @@ function get_o18_ptx_series(key::String)
     key == "sol_sub" && return [o.δ_sol for o in Out_O18_PTX]
     if key == "ext" || key == "ext_cum"
         v = fill(NaN, n)
-        N, D = 0.0, 0.0
+        N, D, basis = 0.0, 0.0, 0
         for k in 1:n
             dN, δ = O18_ext_PTX[k]
             if dN > 0.0 && isfinite(δ)
+                r = o18_reset_before(k)
+                if r != basis
+                    N, D, basis = 0.0, 0.0, r
+                end
                 N += dN
                 D += dN * δ
                 v[k] = key == "ext" ? δ : D / N
@@ -645,6 +653,7 @@ function o18_ptx_export_csv(fileout::String)
     f(v) = isfinite(v) ? string(round(v, digits = 4)) : ""
     open(fileout, "w") do io
         println(io, "# δ18O [‰ VSMOW] along the PTX path, DBOxygen 2.0.3 (Vho et al., 2019); f_O: fraction of the system oxygen held by the phase")
+        isempty(O18_resets_PTX) || println(io, "# O_extracted: fraction of the initial system oxygen, or from each step where the assimilant completely replaced the system ($(join(O18_resets_PTX, ", "))) of the oxygen of that replaced system")
         println(io, "step,$unit,T_C,phase,d18O,f_O,d18O_system,d18O_melt,d18O_fluid,d18O_solid,d18O_extracted,O_extracted,flags")
         for k in eachindex(Out_O18_PTX)
             o, out  = Out_O18_PTX[k], Out_PTX[k]
