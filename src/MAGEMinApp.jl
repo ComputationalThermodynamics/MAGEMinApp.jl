@@ -57,6 +57,7 @@ module MAGEMinApp
     include(joinpath(pkg_dir,"src","Plotly_ColorScales.jl"))
     include(joinpath(pkg_dir,"src","SVG_export.jl"))
     include(joinpath(pkg_dir,"src","Axis_ticks.jl"))
+    include(joinpath(pkg_dir,"src","GeoModel_export.jl"))
     include(joinpath(pkg_dir,"src","MonteCarlo_functions.jl"))
     if ENABLE_MAGERES
         for mageres_file in ("options", "injection_signal", "composition_variability", "materials", "geometry", "chamber", "quadtree", "remap", "thermal", "thermo",
@@ -131,6 +132,7 @@ module MAGEMinApp
 
         AppData.reaction_style_presets[1] = load_reaction_style_presets();
         AXIS_TICKS[] = load_axis_tick_prefs();
+        GEOMODEL_EXPORT[] = load_geomodel_prefs();
 
         app         = build_app()
 
@@ -345,6 +347,7 @@ module MAGEMinApp
         app = Tab_Simulation_Callbacks(app)
         app = Tab_PhaseDiagram_Callbacks(app)
         app = axis_ticks_callbacks!(app)
+        app = geomodel_export_callbacks!(app)
         app = Tab_PhaseDiagram3D_Callbacks(app)
         app = Tab_MonteCarlo_Callbacks(app)
         app = subduction_geotherm_callbacks!(app, "")

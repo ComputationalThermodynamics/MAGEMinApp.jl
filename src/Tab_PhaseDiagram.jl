@@ -280,7 +280,8 @@ function Tab_PhaseDiagram()
                         ]), 
                         dbc_row([
                             dcc_download(id="download-lamem-in"),  
-                            dcc_download(id="download-geomodel-in"), 
+                            dcc_download(id="download-geomodel-in"),
+                            geomodel_export_modal(),
                             dbc_alert(
                                 "Density diagram saved for LaMEM",
                                 id      ="export-to-lamem-text",
@@ -291,19 +292,6 @@ function Tab_PhaseDiagram()
                                 "Phase diagrams for LaMEM have to be PT",
                                 color="danger",
                                 id      ="export-to-lamem-text-failed",
-                                is_open =false,
-                                duration=4000,
-                            ),
-                            dbc_alert(
-                                "Density diagram saved for LaMEM",
-                                id      ="export-geomodel-text",
-                                is_open =false,
-                                duration=4000,
-                            ),
-                            dbc_alert(
-                                "Phase diagrams for LaMEM have to be PT",
-                                color="danger",
-                                id      ="export-geomodel-text-failed",
                                 is_open =false,
                                 duration=4000,
                             ),
