@@ -146,8 +146,8 @@ end
 end
 
 @testset "svg layout" begin
-    golden_a = read(joinpath(@__DIR__, "golden_layout_a.svgfrag"), String)
-    golden_b = read(joinpath(@__DIR__, "golden_layout_b.svgfrag"), String)
+    golden_a = replace(read(joinpath(@__DIR__, "golden_layout_a.svgfrag"), String), "\r\n" => "\n")
+    golden_b = replace(read(joinpath(@__DIR__, "golden_layout_b.svgfrag"), String), "\r\n" => "\n")
     @test render_layout(xticks = [400 + k * 160.0 for k in 0:5], yticks = [1 + k * 4.8 for k in 0:5],
                         xtitle = "Temperature [°C]", ytitle = "Pressure [kbar]", title = "Test") == golden_a
     @test render_layout(xticks = [500.0, 800.0], yticks = [5.0, 10.0], xtitle = "", ytitle = "Y", title = "",

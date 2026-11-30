@@ -233,7 +233,7 @@ axis_ticks_path() = joinpath(mageminapp_user_dir(), "axis_ticks.json")
 function load_axis_tick_prefs(; path::AbstractString = axis_ticks_path())
     isfile(path) || return default_axis_tick_spec()
     try
-        return parse_axis_tick_spec(JSON.parsefile(path))
+        return parse_axis_tick_spec(JSON.parse(read(path, String)))
     catch e
         @warn "Failed to read axis tick preferences, using defaults" path=path exception=e
         return default_axis_tick_spec()

@@ -88,7 +88,7 @@ geomodel_prefs_path() = joinpath(mageminapp_user_dir(), "geomodel_export.json")
 function load_geomodel_prefs(; path::AbstractString = geomodel_prefs_path())
     isfile(path) || return default_geomodel_spec()
     try
-        return parse_geomodel_spec(JSON.parsefile(path))
+        return parse_geomodel_spec(JSON.parse(read(path, String)))
     catch e
         @warn "Failed to read GeoModel export preferences, using defaults" path=path exception=e
         return default_geomodel_spec()
