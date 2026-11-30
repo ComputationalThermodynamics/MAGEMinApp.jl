@@ -2080,7 +2080,8 @@ function Tab_PTXpaths()
                                                 ]),
 svg_export_button_row("ptx-plot"),
                                                 dbc_row([
-                                                    PTX_plot()
+                                                    PTX_plot(),
+                                                    dcc_store(id = "ptx-plot-rescale"),
                                                 ]),
                                             ]),
 
@@ -2140,7 +2141,8 @@ svg_export_button_row("ptx-field-plot"),
                                                     ]),
 svg_export_button_row("ptx-extracted-plot"),
                                                     dbc_row([
-                                                        PTX_extracted_plot()
+                                                        PTX_extracted_plot(),
+                                                        dcc_store(id = "ptx-extracted-plot-rescale"),
                                                     ]),
                                                 ], style = Dict("display" => "none"), id      = "show-fracphases-id"), #none, block   
                                             ]),                                                        

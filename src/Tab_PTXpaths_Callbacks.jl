@@ -3206,5 +3206,40 @@ function Tab_PTXpaths_Callbacks(app)
         return true, false
     end
 
+    for gid in ("ptx-plot", "ptx-extracted-plot")
+        callback!(
+            """
+            function(restyle) {
+                var gd = document.querySelector('#$(gid) .js-plotly-plot');
+                if (!gd || !gd.data || !gd.data.length) { return window.dash_clientside.no_update; }
+                var sums = {}, any = false, top = 0;
+                gd.data.forEach(function(t) {
+                    if (t.meta === 'ptx-ref' || t.visible === false || t.visible === 'legendonly' || !t.y) { return; }
+                    any = true;
+                    var stacked = !!t.stackgroup || t.type === 'bar';
+                    for (var k = 0; k < t.y.length; k++) {
+                        var y = Number(t.y[k]);
+                        if (!isFinite(y)) { continue; }
+                        if (stacked) {
+                            var key = t.x ? String(t.x[k]) : String(k);
+                            sums[key] = (sums[key] || 0) + y;
+                        } else {
+                            top = Math.max(top, y);
+                        }
+                    }
+                });
+                Object.keys(sums).forEach(function(k) { top = Math.max(top, sums[k]); });
+                if (!any || !(top > 0)) { return window.dash_clientside.no_update; }
+                Plotly.relayout(gd, {'yaxis.autorange': false, 'yaxis.range': [0, top >= 99.5 ? 100 : top]});
+                return top;
+            }
+            """,
+            app,
+            Output("$(gid)-rescale", "data"),
+            Input(gid, "restyleData"),
+            prevent_initial_call = true,
+        )
+    end
+
     return app
 end

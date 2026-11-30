@@ -110,8 +110,8 @@ function axis_tick_options()
                     width = 6, style = Dict("padding-left" => "2px")),
         ], style = Dict("marginTop" => 4)),
         html_div(id = "axis-ticks-status", children = "", style = Dict("font-size" => "75%", "color" => "grey", "marginTop" => 4, "wordBreak" => "break-all")),
-        html_div("Divisions: equal intervals between the axis limits. Step: ticks at start + k·step (start blank = multiples of step). Settings apply to every diagram and its SVG export, and are kept for the next session.",
-                 style = Dict("font-size" => "70%", "color" => "grey", "marginTop" => 4)),
+        # html_div("Divisions: equal intervals between the axis limits. Step: ticks at start + k·step (start blank = multiples of step). Settings apply to every diagram and its SVG export, and are kept for the next session.",
+                #  style = Dict("font-size" => "70%", "color" => "grey", "marginTop" => 4)),
     ]
 end
 

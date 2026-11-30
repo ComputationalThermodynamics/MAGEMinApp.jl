@@ -1971,6 +1971,7 @@ function get_data_plot(display_mode, sysunit)
 
      data_plot_ptx[n_ph+1] = scatter(   x               = x,
                                     name            = "removed %",
+                                    meta            = "ptx-ref",
                                     y               = fracEvol[:,2].*100.0, 
                                     hoverinfo       = "skip",
                                     mode            = "lines",
@@ -1981,6 +1982,7 @@ function get_data_plot(display_mode, sysunit)
      data_plot_ptx[n_ph+2] = scatter(   x               = x,
                                     y               = fracEvol[:,1].*100.0, 
                                     name            = "remaining %",
+                                    meta            = "ptx-ref",
                                     hoverinfo       = "skip",
                                     mode            = "lines",
                                     line            = attr( color   = "black", 
@@ -2282,6 +2284,7 @@ function get_data_comp_rm_plot()
     end
     data_comp_rm_plot[n_ox+1] = scatter(    x               = x,
                                             name            = "removed %",
+                                            meta            = "ptx-ref",
                                             y               = fracEvol[:,2].*100.0, 
                                             hoverinfo       = "skip",
                                             mode            = "lines",
@@ -2292,6 +2295,7 @@ function get_data_comp_rm_plot()
     data_comp_rm_plot[n_ox+2] = scatter(    x               = x,
                                             y               = fracEvol[:,1].*100.0, 
                                             name            = "remaining %",
+                                            meta            = "ptx-ref",
                                             hoverinfo       = "skip",
                                             mode            = "lines",
                                             line            = attr( color   = "black", 
@@ -2351,6 +2355,7 @@ function get_data_comp_rm_int_plot()
     end
     data_comp_rm_in_plot[n_ox+1] = scatter( x               = x,
                                             name            = "removed %",
+                                            meta            = "ptx-ref",
                                             y               = fracEvol[:,2].*100.0, 
                                             hoverinfo       = "skip",
                                             mode            = "lines",
@@ -2361,6 +2366,7 @@ function get_data_comp_rm_int_plot()
      data_comp_rm_in_plot[n_ox+2] = scatter(    x               = x,
                                                 y               = fracEvol[:,1].*100.0, 
                                                 name            = "remaining %",
+                                                meta            = "ptx-ref",
                                                 hoverinfo       = "skip",
                                                 mode            = "lines",
                                                 line            = attr( color   = "black", 
