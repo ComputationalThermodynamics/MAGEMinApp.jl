@@ -2100,7 +2100,8 @@ function Tab_Simulation()
                                             html_div("‎ "),
                                             dcc_textarea(
                                                 id          ="state-directory",
-                                                value       = "State/CSV directory: $(pwd())",
+                                                value       = state_directory_text(output_dir[1]),
+                                                rows        = 2,
                                                 readOnly    = true,
                                                 disabled    = true,
                                                 draggable   = false,

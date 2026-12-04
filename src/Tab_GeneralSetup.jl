@@ -68,8 +68,11 @@ function Tab_GeneralSetup()
                                         id          ="state-directory2",
                                         type        = "text",
                                         value       = output_dir[1],
+                                        n_submit    = 0,
+                                        debounce    = false,
                                         style       = Dict("textAlign" => "center","font-size" => "120%", "width"=> "100%")
                                     ),
+                                    dcc_store(id = "output-dir-active", data = nothing),
                                 ]),
                                 dbc_col([
                                     dbc_button("Apply", id="apply-output-dir-button", color="primary", n_clicks=0),
@@ -77,7 +80,12 @@ function Tab_GeneralSetup()
                             ]),
                             dbc_row([
                                 dbc_col([
-                                    html_small(id="output-dir-feedback", children="", style=Dict("color"=>"grey")),
+                                    html_small(id="output-dir-feedback", children="", style=Dict("color"=>"grey", "wordBreak"=>"break-all")),
+                                ]),
+                            ]),
+                            dbc_row([
+                                dbc_col([
+                                    html_small(id="output-dir-pending", children="", style=Dict("color"=>"#d9534f")),
                                 ]),
                             ]),
 

@@ -1496,8 +1496,8 @@ function Tab_IntersecT_Callbacks(app)
 
         fname != "filename" || return "", "failed"
 
-        mkpath("./output")
-        fileout  = "./output/" * fname * "_intersect_" * dtb * ".bib"
+        mkpath(output_dir[1])
+        fileout  = output_dir[1] * fname * "_intersect_" * dtb * ".bib"
         bib      = import_bibtex("./references/references.bib")
         n_ref    = length(bib.keys)
 

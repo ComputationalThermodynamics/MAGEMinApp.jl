@@ -130,6 +130,9 @@ module MAGEMinApp
         pkg_dir     = pkgdir(MAGEMinApp)   # package dir
         cd(pkg_dir)
 
+        launch_dir[1] = cur_dir
+        output_dir[1] = load_output_dir_pref(joinpath(pkg_dir, "output", ""))
+
         AppData.reaction_style_presets[1] = load_reaction_style_presets();
         AXIS_TICKS[] = load_axis_tick_prefs();
         GEOMODEL_EXPORT[] = load_geomodel_prefs();
