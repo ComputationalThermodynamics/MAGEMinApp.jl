@@ -267,7 +267,7 @@ function Tab_PhaseDiagram3D()
                                 html_div(id = "pd3d-export-status", children = "",
                                          style = Dict("textAlign" => "center", "font-size" => "85%", "color" => "grey", "marginTop" => 8, "wordBreak" => "break-all")),
                                 html_hr(),
-                                html_div("Directory: $(output_dir[1])",
+                                html_div("Directory: $(output_dir[1])", id = "pd3d-output-dir",
                                          style = Dict("textAlign" => "center", "font-size" => "85%", "color" => "grey", "wordBreak" => "break-all")),
                             ])),
                         ]),

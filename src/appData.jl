@@ -35,7 +35,8 @@ mineral_order           = sort(collect(keys(mineral_style)))
 global CompProgress     =  ComputationalProgress()
 global use_warr_names   = [false]
 global use_GPa          = [false]
-global output_dir       = [joinpath(pkg_dir, "output") * "/"]
+global output_dir       = [joinpath(pkg_dir, "output", "")]
+global launch_dir       = [pwd()]
 mkpath(output_dir[1])
 customWs                =  DataFrame()
 

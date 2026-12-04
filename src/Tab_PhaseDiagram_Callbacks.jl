@@ -2336,8 +2336,11 @@ function Tab_PhaseDiagram_Callbacks(app)
             isoT = data_isopleth.isoT[data_isopleth.active]
             lbl = data_isopleth.label[data_isopleth.active]
 
+            mkpath(output_dir[1])
+            stem = replace(something(title, ""), r"[ /\\:*?\"<>|]" => "_")
             for i in eachindex(isoT)
-                export_contours_to_txt(isoT[i], lbl[i], output_dir[1]*"isopleth_"*replace(title, " " => "_")*"_"*lbl[i]*".txt")
+                fname = replace(stem * "_" * lbl[i], r"[ /\\:*?\"<>|]" => "_")
+                export_contours_to_txt(isoT[i], lbl[i], output_dir[1] * "isopleth_" * fname * ".txt")
             end
 
             return "success", ""
